@@ -441,7 +441,7 @@ function viewPerform({ songId, setId, index = 0 }) {
     </div>
     <div class="stage"><div class="pages" id="pages"></div>
       <div class="tapzone l" id="tzL"></div><div class="tapzone c" id="tzC"></div><div class="tapzone r" id="tzR"></div></div>
-    <div class="footer"><span id="pg"></span><span class="next" id="nextLbl">${nextSong ? 'Next: ' + esc(nextSong.title) : ''}</span>
+    <div class="footer"><span class="pgnav"><button class="btn small" id="pgPrev" title="Previous page">◀</button><span id="pg"></span><button class="btn small" id="pgNext" title="Next page">▶</button></span><span class="next" id="nextLbl">${nextSong ? 'Next: ' + esc(nextSong.title) : ''}</span>
       ${set ? `<span><button class="btn small" id="prevSong" ${index ? '' : 'disabled'}>◀ Song</button> <button class="btn small" id="nextSong" ${nextSong ? '' : 'disabled'}>Song ▶</button></span>` : '<span></span>'}</div></div>`;
   const draw = () => {
     const steps = song.transpose || 0;
@@ -476,7 +476,7 @@ function viewPerform({ songId, setId, index = 0 }) {
   const showPage = () => {
     const pages = $('#pages');
     pages.scrollLeft = perf.page * (pages.clientWidth + 48);
-    $('#pg').textContent = perf.pages > 1 ? `Page ${perf.page + 1} of ${perf.pages}` : '';
+    $('#pg').textContent = perf.pages > 1 ? `${perf.page + 1} / ${perf.pages}` : '1 / 1';
     $('#nextLbl').style.visibility = !nextSong || perf.page === perf.pages - 1 ? 'visible' : 'hidden';
   };
   perf.next = () => {
@@ -494,6 +494,7 @@ function viewPerform({ songId, setId, index = 0 }) {
   $('#cols').onclick = () => { st.columns = { auto: '1', 1: '2', 2: 'auto' }[st.columns]; save(); draw(); };
   $('#chordsBtn').onclick = () => { st.showChords = !st.showChords; save(); draw(); };
   $('#back').onclick = () => go(set ? '/set/' + set.id : '/library');
+  $('#pgPrev').onclick = () => perf.prev(); $('#pgNext').onclick = () => perf.next();
   $('#tzL').onclick = () => perf.prev(); $('#tzR').onclick = () => perf.next();
   $('#tzC').onclick = () => $('.perf').classList.toggle('bare');
   if (set) {
