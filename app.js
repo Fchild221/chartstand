@@ -183,7 +183,7 @@ function parseSongText(text, filename = '') {
     else if (name === 'key') f.key = val;
     else if (name === 'capo') f.capo = parseInt(val) || 0;
     else if (['tempo', 'bpm'].includes(name)) f.tempo = val;
-    else if (['tags', 'keywords', 'category'].includes(name)) f.tags = val.split(/[,;]/).map(s => s.trim()).filter(Boolean);
+    else if (['tags', 'keywords', 'category', 'topics', 'topic'].includes(name)) f.tags = val.split(/[,;]/).map(s => s.trim()).filter(Boolean);
     else return false;
     return true;
   };
@@ -199,10 +199,10 @@ function parseSongText(text, filename = '') {
     head.push(lines[i]); i++;
   }
   const keep = [];
-  const metaRe = /^\s*(title|artist|by|key|capo|tempo|bpm|time|tags|keywords|category|copyright|ccli|duration|flow)\s*:/i;
+  const metaRe = /^\s*(title|artist|by|key|capo|tempo|bpm|time|tags|keywords|topics?|category|copyright|ccli|duration|flow|book|affiliation|number)\s*:/i;
   if (head.length && (head.length <= 2 || (head.length <= 8 && head.some(l => metaRe.test(l))))) {
     head.forEach((l, n) => {
-      const m = /^\s*(title|artist|by|key|capo|tempo|bpm|time|tags|keywords|category|copyright|ccli|duration|flow)\s*:\s*(.*)$/i.exec(l);
+      const m = /^\s*(title|artist|by|key|capo|tempo|bpm|time|tags|keywords|topics?|category|copyright|ccli|duration|flow|book|affiliation|number)\s*:\s*(.*)$/i.exec(l);
       if (m) directive(m[1] === 'by' ? 'artist' : m[1], m[2]);
       else if (n === 0 && !f.title && l.trim().length < 70) f.title = l.trim();
       else if (n === 1 && !f.artist && l.trim().length < 60) f.artist = l.trim().replace(/^by\s+/i, '');
@@ -643,7 +643,10 @@ function songPicker(st, done) {
 function viewImport() {
   const tags = [];
   $('#app').innerHTML = shell('import', 'Import', '',
-    `<div class="card"><b>From a web page:</b> in Safari, select the chords and lyrics on the page, tap Copy, then come back here and tap <b>Paste</b>.
+    `<div class="card"><b>From OnSong:</b> in OnSong make a backup (Utilities › Backup) and save it to Files, then pick the <code>.backup</code> file here.
+      Songs, topics (as tags) and sets are added to what's already in ChartStand. Songs you already have are skipped.
+      <div class="row" style="margin-top:10px"><label class="btn primary">Choose OnSong backup<input type="file" id="osb" hidden></label><span id="osbStatus" class="muted"></span></div></div>
+    <div class="card"><b>From a web page:</b> in Safari, select the chords and lyrics on the page, tap Copy, then come back here and tap <b>Paste</b>.
       Chords written above the lyrics are converted automatically.</div>
     <div class="row"><button class="btn primary" id="paste">Paste from clipboard</button><button class="btn" id="clear">Clear</button></div>
     <textarea id="src" placeholder="…or paste / type the song here" spellcheck="false" autocapitalize="off" autocorrect="off" style="margin-top:10px;min-height:220px"></textarea>
@@ -681,6 +684,12 @@ function viewImport() {
   };
   $('#saveOne').onclick = () => { const s = commit(); if (s) { toast(`Saved "${s.title}"`); $('#src').value = ''; reparse(); $('#title').value = $('#artist').value = $('#key').value = ''; } };
   $('#saveEdit').onclick = () => { const s = commit(); if (s) go('/edit/' + s.id); };
+  $('#osb').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    const status = $('#osbStatus');
+    try { importOnSongBackup(await readOnSongBackup(f, m => (status.textContent = m))); status.textContent = ''; }
+    catch (err) { status.textContent = ''; toast('Could not read backup: ' + err.message); console.error(err); }
+  };
   $('#files').onchange = async e => {
     let n = 0;
     for (const file of e.target.files) {
@@ -689,6 +698,54 @@ function viewImport() {
     }
     save(); toast(`Imported ${n} song${n === 1 ? '' : 's'}`); e.target.value = '';
   };
+}
+
+function importOnSongBackup(data) {
+  const norm = x => (x || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const have = new Map(S.songs.map(s => [norm(s.title) + '|' + norm(s.artist), s]));
+  const dupes = data.songs.filter(s => have.has(norm(s.title) + '|' + norm(s.artist)));
+  const tagCounts = {};
+  data.songs.forEach(s => s.tags.forEach(t => (tagCounts[t] = (tagCounts[t] || 0) + 1)));
+  const tagNames = Object.keys(tagCounts).sort((a, b) => tagCounts[b] - tagCounts[a]);
+  const haveSets = new Set(S.sets.map(s => norm(s.name) + '|' + (s.date || '')));
+  const newSets = data.sets.filter(s => s.items.length && !haveSets.has(norm(s.name) + '|' + (s.date || '')));
+  const archivedN = newSets.filter(s => s.archived).length;
+  if (!data.songs.length) {
+    openSheet(`<header><h3>OnSong backup</h3><button class="btn" data-close>Close</button></header><div class="body">
+      <p>No songs were found in this file.</p><button class="btn" id="rep">Download a report for Claude</button></div>`,
+      sh => ($('#rep', sh).onclick = () => download('onsong-import-report.json', JSON.stringify(data.report, null, 1), 'application/json')));
+    return;
+  }
+  openSheet(`<header><h3>OnSong backup</h3><button class="btn" data-close>Cancel</button><button class="btn primary" id="go">Import</button></header><div class="body">
+    <p><b>${data.songs.length - dupes.length}</b> new songs${dupes.length ? ` (${dupes.length} you already have will be skipped)` : ''}.<br>
+    <b>${newSets.length}</b> sets${archivedN ? `, ${archivedN} of them archived` : ''}${data.sets.length - newSets.length ? ` (${data.sets.length - newSets.length} empty or already here, skipped)` : ''}.</p>
+    ${tagNames.length ? `<h2>Topics to bring in as tags</h2><p class="muted" style="margin-top:-4px">Tap to leave a topic out.</p>
+      <div class="chips" id="ttags">${tagNames.map(t => `<button class="chip on" data-tag="${esc(t)}">${esc(t)} · ${tagCounts[t]}</button>`).join('')}</div>` : '<p class="muted">No topics were found on these songs.</p>'}
+    <label class="row" style="margin-top:12px"><input type="checkbox" id="oldArch"> Also archive sets dated before today</label>
+    <p style="margin-top:14px"><button class="btn small" id="rep">Download import report</button> <span class="muted">(table names only, for troubleshooting)</span></p></div>`, sh => {
+    const keep = new Set(tagNames);
+    $('#ttags', sh) && ($('#ttags', sh).onclick = e => { const c = e.target.closest('.chip'); if (!c) return; const t = c.dataset.tag; keep.has(t) ? keep.delete(t) : keep.add(t); c.classList.toggle('on'); });
+    $('#rep', sh).onclick = () => download('onsong-import-report.json', JSON.stringify(data.report, null, 1), 'application/json');
+    $('#go', sh).onclick = () => {
+      const lowerTags = new Map(S.tags.map(t => [t.toLowerCase(), t]));
+      const mapTag = t => { const k = t.toLowerCase(); if (!lowerTags.has(k)) { S.tags.push(t); lowerTags.set(k, t); } return lowerTags.get(k); };
+      const idMap = new Map(); let added = 0;
+      for (const s of data.songs) {
+        const existing = have.get(norm(s.title) + '|' + norm(s.artist));
+        if (existing) { idMap.set(s.srcId, existing.id); continue; }
+        const { srcId, ...fields } = s;
+        const song = newSong({ ...fields, tags: [...new Set(s.tags.filter(t => keep.has(t)).map(mapTag))] });
+        S.songs.push(song); have.set(norm(s.title) + '|' + norm(s.artist), song); idMap.set(srcId, song.id); added++;
+      }
+      const today = new Date().toISOString().slice(0, 10), archOld = $('#oldArch', sh).checked;
+      for (const st of newSets) {
+        S.sets.push({ id: uid(), name: st.name, date: st.date, band: '', created: Date.now(),
+          archived: st.archived || (archOld && st.date && st.date < today),
+          songIds: st.items.map(it => idMap.get(it.songId)).filter(Boolean) });
+      }
+      save(); closeSheet(); toast(`Imported ${added} songs and ${newSets.length} sets`); go('/library');
+    };
+  });
 }
 
 /* ================= settings ================= */

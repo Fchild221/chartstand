@@ -1,6 +1,6 @@
 // Offline cache for ChartStand. Bump VERSION whenever app files change.
-const VERSION = 'chartstand-v2';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
+const VERSION = 'chartstand-v3';
+const FILES = ['./', 'index.html', 'style.css', 'app.js', 'onsong-import.js', 'lib/sql-wasm.js', 'lib/sql-wasm.wasm', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
