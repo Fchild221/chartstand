@@ -706,6 +706,8 @@ function importOnSongBackup(data) {
   const dupes = data.songs.filter(s => have.has(norm(s.title) + '|' + norm(s.artist)));
   const tagCounts = {};
   data.songs.forEach(s => s.tags.forEach(t => (tagCounts[t] = (tagCounts[t] || 0) + 1)));
+  // OnSong set folders become each set's band situation (and are offered as tags too).
+  data.sets.forEach(s => { if (s.folder && !(s.folder in tagCounts)) tagCounts[s.folder] = 0; });
   const tagNames = Object.keys(tagCounts).sort((a, b) => tagCounts[b] - tagCounts[a]);
   const haveSets = new Set(S.sets.map(s => norm(s.name) + '|' + (s.date || '')));
   const newSets = data.sets.filter(s => s.items.length && !haveSets.has(norm(s.name) + '|' + (s.date || '')));
@@ -720,7 +722,7 @@ function importOnSongBackup(data) {
     <p><b>${data.songs.length - dupes.length}</b> new songs${dupes.length ? ` (${dupes.length} you already have will be skipped)` : ''}.<br>
     <b>${newSets.length}</b> sets${archivedN ? `, ${archivedN} of them archived` : ''}${data.sets.length - newSets.length ? ` (${data.sets.length - newSets.length} empty or already here, skipped)` : ''}.</p>
     ${tagNames.length ? `<h2>Topics to bring in as tags</h2><p class="muted" style="margin-top:-4px">Tap to leave a topic out.</p>
-      <div class="chips" id="ttags">${tagNames.map(t => `<button class="chip on" data-tag="${esc(t)}">${esc(t)} · ${tagCounts[t]}</button>`).join('')}</div>` : '<p class="muted">No topics were found on these songs.</p>'}
+      <div class="chips" id="ttags">${tagNames.map(t => `<button class="chip on" data-tag="${esc(t)}">${esc(t)}${tagCounts[t] ? ' · ' + tagCounts[t] : ' · set folder'}</button>`).join('')}</div>` : '<p class="muted">No topics were found on these songs.</p>'}
     <label class="row" style="margin-top:12px"><input type="checkbox" id="oldArch"> Also archive sets dated before today</label>
     <p style="margin-top:14px"><button class="btn small" id="rep">Download import report</button> <span class="muted">(table names only, for troubleshooting)</span></p></div>`, sh => {
     const keep = new Set(tagNames);
@@ -735,11 +737,12 @@ function importOnSongBackup(data) {
         if (existing) { idMap.set(s.srcId, existing.id); continue; }
         const { srcId, ...fields } = s;
         const song = newSong({ ...fields, tags: [...new Set(s.tags.filter(t => keep.has(t)).map(mapTag))] });
-        S.songs.push(song); have.set(norm(s.title) + '|' + norm(s.artist), song); idMap.set(srcId, song.id); added++;
+        // Songs that share a title inside one backup are separate OnSong charts, so all of them come in.
+        S.songs.push(song); idMap.set(srcId, song.id); added++;
       }
       const today = new Date().toISOString().slice(0, 10), archOld = $('#oldArch', sh).checked;
       for (const st of newSets) {
-        S.sets.push({ id: uid(), name: st.name, date: st.date, band: '', created: Date.now(),
+        S.sets.push({ id: uid(), name: st.name, date: st.date, band: st.folder && keep.has(st.folder) ? mapTag(st.folder) : '', created: Date.now(),
           archived: st.archived || (archOld && st.date && st.date < today),
           songIds: st.items.map(it => idMap.get(it.songId)).filter(Boolean) });
       }
