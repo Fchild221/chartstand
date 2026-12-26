@@ -126,6 +126,8 @@ function readOnSongDb(SQL, bytes) {
       capo: pickCol(sc, 'capo', 'ZCAPO'), topics: pickCol(sc, 'topics', 'keywords', 'tags', 'ZTOPICS', 'ZKEYWORDS'),
       deleted: pickCol(sc, 'deleted', 'isDeleted', 'trashed', 'ZDELETED'),
       transposedKey: pickCol(sc, 'transposedKey', 'ZTRANSPOSEDKEY'),
+      // OnSong's song icon (0 none, 1 star, 2 dot, 3 arrow, 4 check, 5 heart, 6 flag) and its color.
+      mark: pickCol(sc, 'favorite', 'ZFAVORITE'), markColor: pickCol(sc, 'favoriteColor', 'ZFAVORITECOLOR'),
     };
     const songs = new Map();
     for (const r of rows(db, `SELECT * FROM "${songT}"`)) {
@@ -138,6 +140,7 @@ function readOnSongDb(SQL, bytes) {
         tempo: C.tempo && r[C.tempo] ? String(r[C.tempo]) : '', capo: C.capo ? parseInt(r[C.capo]) || 0 : 0,
         topics: C.topics && r[C.topics] ? String(r[C.topics]).split(/[,;\n]/).map(s => s.trim()).filter(Boolean) : [],
         transpose: C.key && C.transposedKey ? keySteps(r[C.key], r[C.transposedKey]) : 0,
+        mark: C.mark ? parseInt(r[C.mark]) || 0 : 0, markColor: C.markColor ? r[C.markColor] || '' : '',
       });
     }
 
@@ -227,6 +230,17 @@ function cleanArtist(a) {
 
 /* ---------- main entry ---------- */
 // Returns { songs: [{fields..., srcId}], sets: [{name,date,archived,items}], report }
+// Nearest of ChartStand's star colors to an OnSong hex color. No color means OnSong's default orange.
+function onsongStarColor(hex) {
+  const m = /^#?([0-9a-f]{6})/i.exec(String(hex || '').trim());
+  if (!m) return 'orange';
+  const n = parseInt(m[1], 16), rgb = [n >> 16, (n >> 8) & 255, n & 255];
+  const ref = { orange: [255, 149, 0], red: [255, 0, 0], yellow: [255, 255, 0], green: [0, 255, 0], blue: [0, 0, 255], fuchsia: [255, 0, 255] };
+  let best = 'orange', bd = Infinity;
+  for (const [k, v] of Object.entries(ref)) { const d = v.reduce((a, x, i) => a + (x - rgb[i]) ** 2, 0); if (d < bd) { bd = d; best = k; } }
+  return best;
+}
+
 async function readOnSongBackup(file, onProgress = () => {}) {
   onProgress('Opening backup…');
   const entries = await unzip(await file.arrayBuffer());
@@ -242,7 +256,9 @@ async function readOnSongBackup(file, onProgress = () => {}) {
       const parsed = s.content ? parseSongText(unescapeHtml(s.content), s.title) : { title: s.title, artist: '', key: '', capo: 0, tempo: '', tags: [], body: '' };
       songs.push({ srcId, title: s.title || parsed.title, artist: cleanArtist(s.artist) || cleanArtist(parsed.artist), key: s.key || parsed.key,
         capo: s.capo || parsed.capo, tempo: s.tempo || parsed.tempo, body: parsed.body, transpose: s.transpose || 0,
-        tags: [...new Set([...s.topics, ...parsed.tags])] });
+        tags: [...new Set([...s.topics, ...parsed.tags])],
+        // Any OnSong icon comes in as one star in the same color.
+        rating: s.mark > 0 ? 1 : 0, starColor: onsongStarColor(s.markColor) });
     }
     sets.push(...r.sets);
   }

@@ -115,3 +115,15 @@ label.field input, label.field select { color: var(--text); font-weight: 400; }
 
 .pgnav { display: flex; align-items: center; gap: 8px; }
 .pgnav .btn { min-width: 44px; }
+
+/* star ratings */
+.stars { font-size: 15px; letter-spacing: 1px; white-space: nowrap; }
+.pagehead .stars { font-size: .7em; vertical-align: middle; }
+.starpick { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+.starpick .star { background: none; border: 0; font-size: 34px; line-height: 1; padding: 2px 4px; color: inherit; }
+.starpick .star:not(.on) { opacity: .55; }
+.starpick .btn { margin-left: 10px; color: var(--text); }
+.swatches { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.swatch { width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--line); background: var(--bg); font-size: 22px; line-height: 1; padding: 0; }
+.swatch.on { border-color: var(--text); background: var(--panel2); }
+#mStars { margin-bottom: 12px; }

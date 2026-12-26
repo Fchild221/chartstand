@@ -9,7 +9,7 @@ const DEFAULT_SETTINGS = {
   sort: 'title',
 };
 const S = { songs: [], sets: [], tags: [...DEFAULT_TAGS], settings: { ...DEFAULT_SETTINGS } };
-const ui = { search: '', tagFilter: null, showArchived: false, setSelect: null };
+const ui = { search: '', tagFilter: null, starFilter: '', colorFilter: null, showArchived: false, setSelect: null };
 
 /* ================= storage ================= */
 const DB = {
@@ -76,7 +76,34 @@ function download(name, text, type = 'text/plain') {
 const safeName = s => (s || 'song').replace(/[\\/:*?"<>|]+/g, '').trim() || 'song';
 function newSong(fields = {}) {
   return { id: uid(), title: 'Untitled', artist: '', key: '', capo: 0, tempo: '', tags: [], body: '', notes: '',
-    transpose: 0, fontSize: null, created: Date.now(), updated: Date.now(), ...fields };
+    transpose: 0, fontSize: null, rating: 0, starColor: 'orange', created: Date.now(), updated: Date.now(), ...fields };
+}
+
+/* ================= star ratings ================= */
+// The six colors OnSong offers for its song stars. Orange is OnSong's default.
+const STAR_COLORS = [['orange', '#f5a623', 'Orange'], ['red', '#ef4444', 'Red'], ['yellow', '#f5d90a', 'Yellow'],
+  ['green', '#22c55e', 'Green'], ['blue', '#3b82f6', 'Blue'], ['fuchsia', '#e040fb', 'Fuchsia']];
+const starColorOf = s => (STAR_COLORS.some(c => c[0] === s.starColor) ? s.starColor : 'orange');
+const starHex = c => (STAR_COLORS.find(x => x[0] === c) || STAR_COLORS[0])[1];
+const starsHtml = s => s.rating ? `<span class="stars" style="color:${starHex(starColorOf(s))}" title="${s.rating} star${s.rating === 1 ? '' : 's'}">${'★'.repeat(s.rating)}</span>` : '';
+// Five stars and the color swatches. Tapping the current star count again clears it.
+function starPicker(rating, color) {
+  return `<div class="starpick" style="color:${starHex(color)}">${[1, 2, 3, 4, 5].map(n =>
+      `<button type="button" class="star ${n <= rating ? 'on' : ''}" data-r="${n}" title="${n} star${n === 1 ? '' : 's'}">${n <= rating ? '★' : '☆'}</button>`).join('')}
+    <button type="button" class="btn small" data-r="0" ${rating ? '' : 'disabled'}>Clear</button></div>
+    <div class="swatches">${STAR_COLORS.map(([k, hex, name]) =>
+      `<button type="button" class="swatch ${k === color ? 'on' : ''}" data-c="${k}" style="color:${hex}" title="${name}">★</button>`).join('')}</div>`;
+}
+function bindStarPicker(box, state, onChange = () => {}) {
+  const draw = () => { box.innerHTML = starPicker(state.rating, state.starColor); };
+  box.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.r !== undefined) { const r = +b.dataset.r; state.rating = r === state.rating ? 0 : r; }
+    else if (b.dataset.c) { state.starColor = b.dataset.c; if (!state.rating) state.rating = 1; }
+    else return;
+    draw(); onChange();
+  });
+  draw();
 }
 
 /* ================= music theory ================= */
@@ -288,10 +315,15 @@ const tagBadges = tags => (tags || []).map(t => `<span class="tag">${esc(t)}</sp
 /* ================= library ================= */
 function filteredSongs() {
   const q = ui.search.trim().toLowerCase();
+  const sf = ui.starFilter;
   let list = S.songs.filter(s => (!ui.tagFilter || (ui.tagFilter === '__none' ? !s.tags.length : s.tags.includes(ui.tagFilter))) &&
+    (!sf || (sf === 'none' ? !s.rating : (s.rating || 0) >= +sf)) &&
+    (!ui.colorFilter || (s.rating && starColorOf(s) === ui.colorFilter)) &&
     (!q || s.title.toLowerCase().includes(q) || (s.artist || '').toLowerCase().includes(q) || (q.length > 3 && s.body.toLowerCase().includes(q))));
+  const colorIx = s => STAR_COLORS.findIndex(c => c[0] === starColorOf(s));
   list.sort(S.settings.sort === 'artist' ? (a, b) => (a.artist || '').localeCompare(b.artist || '') || byTitle(a, b)
-    : S.settings.sort === 'recent' ? (a, b) => b.updated - a.updated : byTitle);
+    : S.settings.sort === 'recent' ? (a, b) => b.updated - a.updated
+    : S.settings.sort === 'stars' ? (a, b) => (b.rating || 0) - (a.rating || 0) || colorIx(a) - colorIx(b) || byTitle(a, b) : byTitle);
   return list;
 }
 function tagChips(active, includeNone = true) {
@@ -303,23 +335,31 @@ function songRows(list, extra = () => '') {
   if (!list.length) return '<div class="empty">No songs here yet.</div>';
   return '<div class="list">' + list.map(s => `<div class="item tap" data-id="${s.id}">
       <div class="main"><div class="t">${esc(s.title)}</div><div class="s">${esc(s.artist || '')} ${tagBadges(s.tags)}</div></div>
-      <div class="key">${esc(displayKey(s, s.transpose || 0))}</div>${extra(s)}</div>`).join('') + '</div>';
+      ${starsHtml(s)}<div class="key">${esc(displayKey(s, s.transpose || 0))}</div>${extra(s)}</div>`).join('') + '</div>';
 }
 function viewLibrary() {
   const app = $('#app');
   app.innerHTML = shell('library', 'ChartStand', `<button class="btn primary" id="newSong">+ New song</button>`,
     `<div class="row"><input type="search" id="q" placeholder="Search ${S.songs.length} songs (title, artist, lyrics)" value="${esc(ui.search)}">
-      <select id="sort"><option value="title">Sort: Title</option><option value="artist">Sort: Artist</option><option value="recent">Sort: Recently edited</option></select></div>
-     <div id="chips"></div><div id="rows"></div>`);
+      <select id="sort"><option value="title">Sort: Title</option><option value="artist">Sort: Artist</option><option value="recent">Sort: Recently edited</option><option value="stars">Sort: Stars</option></select>
+      <select id="starf"><option value="">Stars: Any</option><option value="1">★ or more</option><option value="2">★★ or more</option><option value="3">★★★ or more</option><option value="4">★★★★ or more</option><option value="5">★★★★★</option><option value="none">No stars</option></select></div>
+     <div id="chips"></div><div id="colorChips"></div><div id="rows"></div>`);
   $('#sort').value = S.settings.sort;
+  $('#starf').value = ui.starFilter;
   const draw = () => {
     $('#chips').innerHTML = tagChips(ui.tagFilter);
+    const used = STAR_COLORS.filter(([k]) => S.songs.some(s => s.rating && starColorOf(s) === k));
+    if (ui.colorFilter && !used.some(c => c[0] === ui.colorFilter)) ui.colorFilter = null;
+    $('#colorChips').innerHTML = used.length ? `<div class="chips"><button class="chip ${!ui.colorFilter ? 'on' : ''}" data-c="">All colors</button>` +
+      used.map(([k, hex, name]) => `<button class="chip ${ui.colorFilter === k ? 'on' : ''}" data-c="${k}"><span style="color:${hex}">★</span> ${name}</button>`).join('') + '</div>' : '';
     const list = filteredSongs();
     $('#rows').innerHTML = songRows(list);
   };
   draw();
   $('#q').addEventListener('input', e => { ui.search = e.target.value; draw(); });
   $('#sort').addEventListener('change', e => { S.settings.sort = e.target.value; save(); draw(); });
+  $('#starf').addEventListener('change', e => { ui.starFilter = e.target.value; draw(); });
+  $('#colorChips').addEventListener('click', e => { const c = e.target.closest('.chip'); if (c) { ui.colorFilter = c.dataset.c || null; draw(); } });
   $('#chips').addEventListener('click', e => { const c = e.target.closest('.chip'); if (c) { ui.tagFilter = c.dataset.tag || null; draw(); } });
   $('#rows').addEventListener('click', e => { const r = e.target.closest('.item'); if (r) go('/song/' + r.dataset.id); });
   $('#newSong').addEventListener('click', () => go('/edit/new'));
@@ -351,6 +391,7 @@ function viewEdit(id) {
   const song = isNew ? newSong() : songById(id);
   if (!song) return go('/library');
   const tags = [...song.tags];
+  const stars = { rating: song.rating || 0, starColor: starColorOf(song) };
   $('#app').innerHTML = shell('library', isNew ? 'New song' : 'Edit song',
     `<button class="btn" id="cancel">Cancel</button><button class="btn primary" id="save">Save</button>`,
     `<div class="grid">
@@ -360,6 +401,7 @@ function viewEdit(id) {
       <label class="field">Capo<input type="number" id="capo" min="0" max="11" value="${song.capo || 0}"></label>
       <label class="field">Tempo<input type="text" id="tempo" value="${esc(song.tempo)}" placeholder="BPM"></label>
     </div>
+    <h2>Stars</h2><div id="starBox"></div>
     <h2>Band situations and tags</h2>${tagPicker(tags)}
     <h2>Chart</h2>
     <p class="muted" style="margin-top:-4px">Put chords in brackets before the syllable: <code>Amazing [G]grace how [C]sweet</code>. Section names end with a colon, like <code>Chorus:</code>. Pasted chords-over-lyrics can be converted with the button below.</p>
@@ -372,12 +414,13 @@ function viewEdit(id) {
     <h2>Notes</h2><textarea id="notes" style="min-height:90px">${esc(song.notes || '')}</textarea>
     <div id="pv"></div>`);
   bindTagPicker(tags);
+  bindStarPicker($('#starBox'), stars);
   const collect = () => {
     const oldKey = song.key;
     Object.assign(song, {
       title: $('#title').value.trim() || 'Untitled', artist: $('#artist').value.trim(), key: $('#key').value.trim(),
       capo: parseInt($('#capo').value) || 0, tempo: $('#tempo').value.trim(), tags: [...tags],
-      body: $('#body').value, notes: $('#notes').value, updated: Date.now(),
+      body: $('#body').value, notes: $('#notes').value, rating: stars.rating, starColor: stars.starColor, updated: Date.now(),
     });
     if (oldKey !== song.key) song.transpose = 0;
   };
@@ -455,7 +498,7 @@ function viewPerform({ songId, setId, index = 0 }) {
     const meta = [song.artist, song.key && 'Key ' + kl, song.capo && 'Capo ' + song.capo, song.tempo && song.tempo + ' BPM'].filter(Boolean).join(' · ');
     const pages = $('#pages');
     pages.className = 'pages chart' + (st.showChords ? '' : ' nochords');
-    pages.innerHTML = `<div class="pagehead"><div class="ttl">${esc(song.title)}</div><div class="meta">${esc(meta)}</div></div>` +
+    pages.innerHTML = `<div class="pagehead"><div class="ttl">${esc(song.title)} ${starsHtml(song)}</div><div class="meta">${esc(meta)}</div></div>` +
       renderChart(song, steps) + (song.notes ? `<div class="ln cmt" style="margin-top:1em">${esc(song.notes)}</div>` : '');
     layout();
   };
@@ -503,6 +546,7 @@ function viewPerform({ songId, setId, index = 0 }) {
     $('#nextSong').onclick = () => location.replace(`#/play/${set.id}/${index + 1}`);
   }
   $('#more').onclick = () => openSheet(`<header><h3>${esc(song.title)}</h3><button class="btn" data-close>Done</button></header><div class="body">
+      <div id="mStars" class="card"></div>
       <div class="list">
         <div class="item tap" id="mEdit"><div class="main"><div class="t">Edit song</div></div></div>
         <div class="item tap" id="mBake"><div class="main"><div class="t">Save current key as the song's key</div><div class="s">Rewrites the chart's chords in ${esc(displayKey(song, song.transpose || 0) || 'the new key')} and resets transpose.</div></div></div>
@@ -510,6 +554,8 @@ function viewPerform({ songId, setId, index = 0 }) {
         <div class="item tap" id="mAdd"><div class="main"><div class="t">Add to a set…</div></div></div>
         <div class="item tap" id="mExport"><div class="main"><div class="t">Export as ChordPro (.cho)</div></div></div>
       </div></div>`, sh => {
+    const stars = { rating: song.rating || 0, starColor: starColorOf(song) };
+    bindStarPicker($('#mStars', sh), stars, () => { Object.assign(song, stars); save(); draw(); });
     $('#mEdit', sh).onclick = () => go('/edit/' + song.id);
     $('#mBake', sh).onclick = () => {
       const steps = song.transpose || 0; if (!steps) return toast('Already in the original key');
@@ -625,7 +671,7 @@ function viewSet(id) {
       const s = songById(sid);
       return `<div class="item" data-i="${i}"><span class="num">${i + 1}</span>
         <div class="main tap" data-play="${i}"><div class="t">${esc(s.title)}</div><div class="s">${esc(s.artist || '')} ${tagBadges(s.tags)}</div></div>
-        <div class="key">${esc(displayKey(s, s.transpose || 0))}</div>
+        ${starsHtml(s)}<div class="key">${esc(displayKey(s, s.transpose || 0))}</div>
         <button class="btn icon small" data-up="${i}" ${i ? '' : 'disabled'}>▲</button>
         <button class="btn icon small" data-down="${i}" ${i < st.songIds.length - 1 ? '' : 'disabled'}>▼</button>
         <button class="btn icon small danger" data-rm="${i}">✕</button></div>`;
@@ -668,7 +714,7 @@ function songPicker(st, done) {
       $('#plist', sh).innerHTML = list.length ? '<div class="list">' + list.map(s => `<div class="item tap" data-id="${s.id}">
         <span class="check ${picked.has(s.id) ? 'on' : ''}">${picked.has(s.id) ? '✓' : ''}</span>
         <div class="main"><div class="t">${esc(s.title)}</div><div class="s">${esc(s.artist || '')} ${st.songIds.includes(s.id) ? '· already in set' : ''}</div></div>
-        <div class="key">${esc(displayKey(s, s.transpose || 0))}</div></div>`).join('') + '</div>' : '<div class="empty">No matching songs.</div>';
+        ${starsHtml(s)}<div class="key">${esc(displayKey(s, s.transpose || 0))}</div></div>`).join('') + '</div>' : '<div class="empty">No matching songs.</div>';
       $('#pAdd', sh).textContent = picked.size ? `Add ${picked.size}` : 'Add';
     };
     draw();
@@ -744,6 +790,9 @@ function importOnSongBackup(data) {
   const norm = x => (x || '').toLowerCase().replace(/\s+/g, ' ').trim();
   const have = new Map(S.songs.map(s => [norm(s.title) + '|' + norm(s.artist), s]));
   const dupes = data.songs.filter(s => have.has(norm(s.title) + '|' + norm(s.artist)));
+  // Songs already here get their OnSong stars if they have none yet.
+  const starFill = dupes.filter(s => s.rating && !have.get(norm(s.title) + '|' + norm(s.artist)).rating);
+  const starredN = data.songs.filter(s => s.rating).length;
   const tagCounts = {};
   data.songs.forEach(s => s.tags.forEach(t => (tagCounts[t] = (tagCounts[t] || 0) + 1)));
   // OnSong set folders become each set's band situation (and are offered as tags too).
@@ -760,6 +809,7 @@ function importOnSongBackup(data) {
   }
   openSheet(`<header><h3>OnSong backup</h3><button class="btn" data-close>Cancel</button><button class="btn primary" id="go">Import</button></header><div class="body">
     <p><b>${data.songs.length - dupes.length}</b> new songs${dupes.length ? ` (${dupes.length} you already have will be skipped)` : ''}.<br>
+    ${starredN ? `<b>${starredN}</b> songs have an OnSong star${starFill.length ? `, and ${starFill.length} songs you already have will get theirs` : ''}.<br>` : ''}
     <b>${newSets.length}</b> sets${archivedN ? `, ${archivedN} of them archived` : ''}${data.sets.length - newSets.length ? ` (${data.sets.length - newSets.length} empty or already here, skipped)` : ''}.</p>
     ${tagNames.length ? `<h2>Topics to bring in as tags</h2><p class="muted" style="margin-top:-4px">Tap to leave a topic out.</p>
       <div class="chips" id="ttags">${tagNames.map(t => `<button class="chip on" data-tag="${esc(t)}">${esc(t)}${tagCounts[t] ? ' · ' + tagCounts[t] : ' · set folder'}</button>`).join('')}</div>` : '<p class="muted">No topics were found on these songs.</p>'}
@@ -771,10 +821,13 @@ function importOnSongBackup(data) {
     $('#go', sh).onclick = () => {
       const lowerTags = new Map(S.tags.map(t => [t.toLowerCase(), t]));
       const mapTag = t => { const k = t.toLowerCase(); if (!lowerTags.has(k)) { S.tags.push(t); lowerTags.set(k, t); } return lowerTags.get(k); };
-      const idMap = new Map(); let added = 0;
+      const idMap = new Map(); let added = 0, starred = 0;
       for (const s of data.songs) {
         const existing = have.get(norm(s.title) + '|' + norm(s.artist));
-        if (existing) { idMap.set(s.srcId, existing.id); continue; }
+        if (existing) {
+          if (s.rating && !existing.rating) { existing.rating = s.rating; existing.starColor = s.starColor; starred++; }
+          idMap.set(s.srcId, existing.id); continue;
+        }
         const { srcId, ...fields } = s;
         const song = newSong({ ...fields, tags: [...new Set(s.tags.filter(t => keep.has(t)).map(mapTag))] });
         // Songs that share a title inside one backup are separate OnSong charts, so all of them come in.
@@ -786,7 +839,7 @@ function importOnSongBackup(data) {
           archived: st.archived || (archOld && st.date && st.date < today),
           songIds: st.items.map(it => idMap.get(it.songId)).filter(Boolean) });
       }
-      save(); closeSheet(); toast(`Imported ${added} songs and ${newSets.length} sets`); go('/library');
+      save(); closeSheet(); toast(`Imported ${added} songs and ${newSets.length} sets` + (starred ? `, stars added to ${starred} songs` : '')); go('/library');
     };
   });
 }
