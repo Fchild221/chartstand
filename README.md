@@ -22,6 +22,12 @@ Chords go in brackets right before the syllable: `Amazing [G]grace how [C]sweet`
 Section names end with a colon: `Verse 1:`, `Chorus:`. ChordPro directives such as
 `{title: }`, `{key: }`, `{soc}`/`{eoc}` and `{c: comment}` also work.
 
+## Formatting
+Tap **Aa** on an open song, or go to Settings > Chart formatting, to set lyric size, chord size
+(as a share of the lyric size), line spacing, space between sections, and section labels:
+show or hide them all, set their size, and show, hide or color Verse, Pre-chorus, Chorus,
+Bridge and Other labels separately. A− and A+ on a song still make just that song bigger or smaller.
+
 ## Pedal
 Default keys: next = Right arrow, Down arrow, Page Down, Space; previous = Left arrow, Up arrow, Page Up.
 Use Settings > Learn pedal if yours sends something else.

@@ -7,7 +7,15 @@ const DEFAULT_SETTINGS = {
   pedalNext: ['ArrowRight', 'ArrowDown', 'PageDown', ' '],
   pedalPrev: ['ArrowLeft', 'ArrowUp', 'PageUp'],
   sort: 'title',
+  // Chart formatting. Chord and label sizes are a share of the lyric size, so A−/A+ on a song scales them too.
+  chordScale: 0.9, labelScale: 0.8, lineHeight: 1.25, sectionGap: 0.7, showLabels: true,
+  labels: {},
 };
+// Section label groups, in the order they show in the formatting controls.
+const LABEL_GROUPS = [['verse', 'Verse'], ['prechorus', 'Pre-chorus'], ['chorus', 'Chorus'], ['bridge', 'Bridge'], ['other', 'Other (intro, solo, outro…)']];
+const LABEL_COLORS = [['', 'Default'], ['#e5604f', 'Red'], ['#f08c2e', 'Orange'], ['#e0b81f', 'Yellow'], ['#5cb85c', 'Green'],
+  ['#3fb8af', 'Teal'], ['#4a90e2', 'Blue'], ['#9b6ce0', 'Purple'], ['#e05fa8', 'Pink'], ['#9a9a9a', 'Gray']];
+const labelPref = g => ({ show: true, color: '', ...((S.settings.labels || {})[g] || {}) });
 const S = { songs: [], sets: [], tags: [...DEFAULT_TAGS], settings: { ...DEFAULT_SETTINGS } };
 const ui = { search: '', tagFilter: null, starFilter: '', colorFilter: null, showArchived: false, setSelect: null };
 
@@ -42,6 +50,7 @@ async function load() {
   S.sets = (await DB.get('sets')) || [];
   S.tags = (await DB.get('tags')) || [...DEFAULT_TAGS];
   S.settings = { ...DEFAULT_SETTINGS, ...((await DB.get('settings')) || {}) };
+  S.settings.labels = { ...(S.settings.labels || {}) };
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 }
 let saveTimer;
@@ -246,34 +255,53 @@ function parseSongText(text, filename = '') {
 }
 
 /* ================= chart rendering ================= */
+// A line like "Verse 2:", "Guitar Solo:" or "Repeat Chorus:" is a section label when it names a section.
+const LABEL_WORD_RE = /(?:^|[^a-z])(pre[- ]?chorus|post[- ]?chorus|chorus|refrain|ref|hook|bridge|verses?|intro(?:duction)?|outro|tag|instrumental|interlude|solo|lead|coda|ending|breakdown|break|turnaround|vamp|riff)(?![a-z])/i;
+const isSectionLabel = t => SECTION_RE.test(t) || LABEL_WORD_RE.test(t);
+function labelGroup(label) {
+  const m = LABEL_WORD_RE.exec(label || ''); if (!m) return 'other';
+  const w = m[1].toLowerCase();
+  if (/^(pre|post)/.test(w)) return 'prechorus';
+  if (/^(chorus|refrain|ref|hook)$/.test(w)) return 'chorus';
+  if (w === 'bridge') return 'bridge';
+  if (/^verse/.test(w)) return 'verse';
+  return 'other';
+}
 function renderChart(song, steps, opts = {}) {
   const flats = flatsFor(song, steps);
   const lines = (song.body || '').replace(/\r\n?/g, '\n').split('\n');
-  let html = '', inSec = false, inChorus = false;
-  const openSec = (label, chorus) => {
-    if (inSec) html += '</div>';
-    html += `<div class="sec${chorus ? ' chorus' : ''}">` + (label ? `<div class="lab">${esc(label)}</div>` : '');
-    inSec = true;
+  let html = '', inSec = false, inChorus = false, secHasContent = false, blanks = 0;
+  const closeSec = () => { if (inSec) html += '</div>'; inSec = false; blanks = 0; };
+  const openSec = (label, chorus, group) => {
+    closeSec();
+    const g = group || (label ? labelGroup(label) : '');
+    html += `<div class="sec${chorus ? ' chorus' : ''}${g ? ' g-' + g : ''}">` + (label ? `<div class="lab g-${g}">${esc(label)}</div>` : '');
+    inSec = true; secHasContent = false;
+  };
+  // Blank lines become gaps, but not at the start or end of a section, so labelled sections aren't spaced twice.
+  const add = h => {
+    if (!inSec) openSec('', false);
+    if (secHasContent) html += '<div class="ln blank"></div>'.repeat(blanks);
+    blanks = 0; secHasContent = true; html += h;
   };
   for (const raw of lines) {
     const line = raw.replace(/\s+$/, '');
     const dm = /^\s*\{\s*([a-z_]+)\s*(?::\s*(.*?))?\s*\}\s*$/i.exec(line);
     if (dm) {
       const d = dm[1].toLowerCase(), v = dm[2] || '';
-      if (['soc', 'start_of_chorus'].includes(d)) { openSec(v || 'Chorus', true); inChorus = true; }
-      else if (['eoc', 'end_of_chorus', 'eov', 'end_of_verse', 'eob', 'end_of_bridge', 'eot', 'end_of_tab'].includes(d)) { if (inSec) html += '</div>'; inSec = false; inChorus = false; }
-      else if (['sov', 'start_of_verse'].includes(d)) openSec(v || 'Verse');
-      else if (['sob', 'start_of_bridge'].includes(d)) openSec(v || 'Bridge');
-      else if (['sot', 'start_of_tab'].includes(d)) openSec(v || 'Tab');
-      else if (['c', 'comment', 'ci', 'comment_italic', 'cb', 'comment_box', 'highlight'].includes(d)) html += `<div class="ln cmt">${esc(v)}</div>`;
+      if (['soc', 'start_of_chorus'].includes(d)) { openSec(v || 'Chorus', true, 'chorus'); inChorus = true; }
+      else if (['eoc', 'end_of_chorus', 'eov', 'end_of_verse', 'eob', 'end_of_bridge', 'eot', 'end_of_tab'].includes(d)) { closeSec(); inChorus = false; }
+      else if (['sov', 'start_of_verse'].includes(d)) openSec(v || 'Verse', false, 'verse');
+      else if (['sob', 'start_of_bridge'].includes(d)) openSec(v || 'Bridge', false, 'bridge');
+      else if (['sot', 'start_of_tab'].includes(d)) openSec(v || 'Tab', false, 'other');
+      else if (['c', 'comment', 'ci', 'comment_italic', 'cb', 'comment_box', 'highlight'].includes(d)) add(`<div class="ln cmt">${esc(v)}</div>`);
       continue;
     }
     if (/^\s*#/.test(line)) continue;
     const sm = /^\s*([^\[\]{}]{1,30}):\s*$/.exec(line);
-    if (sm && SECTION_RE.test(sm[1])) { openSec(sm[1].trim(), /chorus|refrain/i.test(sm[1]) && !/pre/i.test(sm[1])); continue; }
-    if (!inSec) openSec('', false);
-    if (!line.trim()) { html += '<div class="ln blank"></div>'; continue; }
-    if (!/\[[^\]]*\]/.test(line)) { html += `<div class="ln">${esc(line)}</div>`; continue; }
+    if (sm && isSectionLabel(sm[1])) { const g = labelGroup(sm[1]); openSec(sm[1].trim(), g === 'chorus', g); continue; }
+    if (!line.trim()) { blanks++; continue; }
+    if (!/\[[^\]]*\]/.test(line)) { add(`<div class="ln">${esc(line)}</div>`); continue; }
     const parts = line.split(/\[([^\]]*)\]/);
     // parts: lyric0, chord1, lyric1, chord2, lyric2...
     const lyricOnly = parts.filter((_, n) => n % 2 === 0).join('');
@@ -286,10 +314,95 @@ function renderChart(song, steps, opts = {}) {
       segs += `<span class="sg"><span class="ch">${esc(ch)}</span><span class="ly">${chordOnly ? '' : esc(ly)}</span></span>`;
       if (chordOnly && ly.length > 1) segs += `<span class="sg"><span class="ch">${' '.repeat(Math.min(ly.length - 1, 8))}</span></span>`;
     }
-    html += `<div class="ln cl${chordOnly ? ' conly' : ''}">${segs}</div>`;
+    add(`<div class="ln cl${chordOnly ? ' conly' : ''}">${segs}</div>`);
   }
-  if (inSec) html += '</div>';
+  closeSec();
   return html;
+}
+
+/* ================= chart formatting ================= */
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const round2 = v => Math.round(v * 100) / 100;
+// Puts the formatting settings into CSS variables. fontSize is the lyric size in px (a song's own size, if it has one).
+function applyFormat(fontSize) {
+  const st = S.settings, root = document.documentElement;
+  root.style.setProperty('--font-size', (fontSize || st.fontSize) + 'px');
+  root.style.setProperty('--chord-em', st.chordScale + 'em');
+  root.style.setProperty('--label-em', st.labelScale + 'em');
+  root.style.setProperty('--line-h', st.lineHeight);
+  root.style.setProperty('--sec-gap', st.sectionGap + 'em');
+  root.classList.toggle('nolabels', !st.showLabels);
+  for (const [g] of LABEL_GROUPS) {
+    const p = labelPref(g);
+    if (p.color) root.style.setProperty('--lab-' + g, p.color); else root.style.removeProperty('--lab-' + g);
+    root.classList.toggle('hide-' + g, !p.show);
+  }
+}
+const FORMAT_SAMPLE = `Verse 1:
+[G]Amazing [G7]grace how [C]sweet the [G]sound
+That [G]saved a wretch like [D]me
+
+Chorus:
+[G]I once was [G7]lost but [C]now am [G]found
+Was [Em]blind but [D]now I [G]see
+
+Bridge:
+[Em] [C] [G] [D]`;
+// The formatting controls, used in Settings and in the Format sheet of an open song.
+// song: the open song, if any (its own text size is shown and can be reset). onChange redraws whatever shows the chart.
+function formatControlsHtml(song) {
+  const st = S.settings;
+  const lyr = (song && song.fontSize) || st.fontSize;
+  const stepper = (id, label, value, sub) => `<div class="fmtrow"><div class="fmtlab">${label}${sub ? `<div class="s">${sub}</div>` : ''}</div>
+    <div class="stepper"><button class="btn icon small" data-step="${id}" data-d="-1" aria-label="Smaller">−</button><b id="v_${id}">${value}</b><button class="btn icon small" data-step="${id}" data-d="1" aria-label="Larger">+</button></div></div>`;
+  const pct = v => Math.round(v * 100) + '%';
+  return `<div class="fmt">
+    ${stepper('lyrics', 'Lyric size', st.fontSize, song && song.fontSize ? `This song has its own size, ${song.fontSize}. <a href="#" id="fmtUseDefault">Use the default</a>` : 'Default for all songs')}
+    ${stepper('chords', 'Chord size', `${pct(st.chordScale)} · ${Math.round(lyr * st.chordScale)}`, 'Share of the lyric size')}
+    ${stepper('lineh', 'Line spacing', st.lineHeight.toFixed(2))}
+    ${stepper('gap', 'Space between sections', st.sectionGap.toFixed(1))}
+    <h4>Section labels</h4>
+    <div class="fmtrow"><div class="fmtlab">Show section labels</div><button class="btn small toggle${st.showLabels ? ' on' : ''}" id="fmtLabels">${st.showLabels ? 'On' : 'Off'}</button></div>
+    ${stepper('labels', 'Label size', `${pct(st.labelScale)} · ${Math.round(lyr * st.labelScale)}`, 'Share of the lyric size')}
+    <div class="lgroups${st.showLabels ? '' : ' off'}">${LABEL_GROUPS.map(([g, name]) => {
+      const p = labelPref(g);
+      return `<div class="lgroup" data-g="${g}"><div class="lghead"><span class="lgname" style="color:${p.color || 'var(--label)'}">${esc(name)}</span>
+        <button class="btn small toggle${p.show ? ' on' : ''}" data-show="${g}">${p.show ? 'Shown' : 'Hidden'}</button></div>
+        <div class="lcolors">${LABEL_COLORS.map(([c, cn]) => `<button class="lcolor${p.color === c ? ' on' : ''}" data-color="${c}" title="${cn}" aria-label="${cn}" style="${c ? 'background:' + c : ''}">${c ? '' : 'A'}</button>`).join('')}
+          <label class="lcolor custom${p.color && !LABEL_COLORS.some(x => x[0] === p.color) ? ' on' : ''}" title="Pick any color" style="${p.color && !LABEL_COLORS.some(x => x[0] === p.color) ? 'background:' + p.color : ''}">+<input type="color" data-custom="${g}" value="${p.color || '#7fc4d8'}"></label></div></div>`;
+    }).join('')}</div>
+    <div class="row" style="margin-top:12px"><button class="btn" id="fmtReset">Reset formatting</button></div>
+  </div>`;
+}
+function bindFormatControls(box, song, onChange) {
+  const st = S.settings;
+  const redraw = () => { box.innerHTML = formatControlsHtml(song); applyFormat(song && song.fontSize); save(); onChange && onChange(); };
+  const setLabel = (g, patch) => { st.labels = { ...st.labels, [g]: { ...labelPref(g), ...patch } }; };
+  box.innerHTML = formatControlsHtml(song);
+  box.addEventListener('click', e => {
+    const t = e.target;
+    if (t.id === 'fmtUseDefault') { e.preventDefault(); song.fontSize = null; return redraw(); }
+    const b = t.closest('button'); if (!b) return;
+    if (b.dataset.step) {
+      const d = +b.dataset.d;
+      if (b.dataset.step === 'lyrics') st.fontSize = clamp(st.fontSize + d, 12, 60);
+      if (b.dataset.step === 'chords') st.chordScale = round2(clamp(st.chordScale + d * 0.05, 0.5, 2));
+      if (b.dataset.step === 'labels') st.labelScale = round2(clamp(st.labelScale + d * 0.05, 0.4, 2));
+      if (b.dataset.step === 'lineh') st.lineHeight = round2(clamp(st.lineHeight + d * 0.05, 0.9, 2.5));
+      if (b.dataset.step === 'gap') st.sectionGap = round2(clamp(st.sectionGap + d * 0.1, 0, 4));
+    } else if (b.id === 'fmtLabels') st.showLabels = !st.showLabels;
+    else if (b.dataset.show) setLabel(b.dataset.show, { show: !labelPref(b.dataset.show).show });
+    else if (b.dataset.color !== undefined) setLabel(b.closest('.lgroup').dataset.g, { color: b.dataset.color });
+    else if (b.id === 'fmtReset') {
+      ['chordScale', 'labelScale', 'lineHeight', 'sectionGap', 'showLabels'].forEach(k => { st[k] = DEFAULT_SETTINGS[k]; });
+      st.fontSize = DEFAULT_SETTINGS.fontSize; st.labels = {};
+    } else return;
+    redraw();
+  });
+  box.addEventListener('change', e => {
+    const g = e.target.dataset && e.target.dataset.custom; if (!g) return;
+    setLabel(g, { color: e.target.value }); redraw();
+  });
 }
 
 /* ================= routing ================= */
@@ -298,6 +411,7 @@ function route() {
   const [view, a, b] = h.split('/').map(decodeURIComponent);
   releaseWake();
   closeSheet();
+  applyFormat();
   if (view !== 'sets') ui.setSelect = null;
   ({ library: viewLibrary, sets: viewSets, set: () => viewSet(a), song: () => viewPerform({ songId: a }),
     play: () => viewPerform({ setId: a, index: +b || 0 }), edit: () => viewEdit(a), import: viewImport,
@@ -481,6 +595,7 @@ function viewPerform({ songId, setId, index = 0 }) {
       <button class="btn icon small" id="fDown" title="Smaller text">A−</button><button class="btn icon small" id="fUp" title="Larger text">A+</button>
       <button class="btn small" id="cols"></button>
       <button class="btn small" id="chordsBtn"></button>
+      <button class="btn small" id="fmtBtn" title="Text size, spacing and section labels" aria-label="Format">Aa</button>
       <button class="btn small" id="more">•••</button>
     </div>
     <div class="stage"><div class="pages" id="pages"></div>
@@ -489,8 +604,7 @@ function viewPerform({ songId, setId, index = 0 }) {
       ${set ? `<span><button class="btn small" id="prevSong" ${index ? '' : 'disabled'}>◀ Song</button> <button class="btn small" id="nextSong" ${nextSong ? '' : 'disabled'}>Song ▶</button></span>` : '<span></span>'}</div></div>`;
   const draw = () => {
     const steps = song.transpose || 0;
-    const fs = song.fontSize || st.fontSize;
-    document.documentElement.style.setProperty('--font-size', fs + 'px');
+    applyFormat(song.fontSize || st.fontSize);
     const kl = displayKey(song, steps);
     $('#keyLbl').textContent = (kl || (steps ? '' : 'Key')) + (steps ? ` (${steps > 0 ? '+' : ''}${steps})` : '');
     $('#cols').textContent = { auto: 'Cols: Auto', 1: '1 Col', 2: '2 Cols' }[st.columns];
@@ -537,6 +651,9 @@ function viewPerform({ songId, setId, index = 0 }) {
   $('#fDown').onclick = () => fsz(-2); $('#fUp').onclick = () => fsz(2);
   $('#cols').onclick = () => { st.columns = { auto: '1', 1: '2', 2: 'auto' }[st.columns]; save(); draw(); };
   $('#chordsBtn').onclick = () => { st.showChords = !st.showChords; save(); draw(); };
+  $('#fmtBtn').onclick = () => openSheet(`<header><h3>Format</h3><button class="btn" data-close>Done</button></header>
+    <div class="body"><p class="muted" style="margin-top:0">These apply to all songs. A− and A+ make just this song bigger or smaller.</p><div id="fmtBox"></div></div>`,
+    sh => { sh.classList.add('fmtsheet'); bindFormatControls($('#fmtBox', sh), song, draw); });
   $('#back').onclick = () => go(set ? '/set/' + set.id : '/library');
   $('#pgPrev').onclick = () => perf.prev(); $('#pgNext').onclick = () => perf.next();
   $('#tzL').onclick = () => perf.prev(); $('#tzR').onclick = () => perf.next();
@@ -851,9 +968,10 @@ function viewSettings() {
   $('#app').innerHTML = shell('settings', 'Settings', '',
     `<div class="card"><div class="grid">
       <label class="field">Theme<select id="theme"><option value="dark">Dark (stage)</option><option value="light">Light</option><option value="sepia">Sepia</option></select></label>
-      <label class="field">Default text size<input type="number" id="fs" min="12" max="60" value="${st.fontSize}"></label>
       <label class="field">Columns<select id="cols"><option value="auto">Auto (2 in landscape)</option><option value="1">1</option><option value="2">2</option></select></label>
     </div></div>
+    <h2>Chart formatting</h2>
+    <div class="card fmtcard"><div id="fmtBox"></div><div class="preview chart" id="fmtPreview"></div></div>
     <h2>Bluetooth page-turn pedal</h2>
     <div class="card">
       <p class="muted" style="margin-top:0">Pair the pedal in iPad Settings › Bluetooth, set it to its keyboard / arrow-key mode, then press it here to test.
@@ -874,7 +992,8 @@ function viewSettings() {
       <button class="btn" id="exportAll">Export all as ChordPro</button></div></div>`);
   $('#theme').value = st.theme; $('#cols').value = st.columns;
   $('#theme').onchange = e => { st.theme = e.target.value; applyTheme(); save(); };
-  $('#fs').onchange = e => { st.fontSize = Math.max(12, Math.min(60, +e.target.value || 22)); save(); };
+  const fmtPreview = () => { $('#fmtPreview').innerHTML = renderChart({ body: FORMAT_SAMPLE, key: 'G' }, 0); };
+  bindFormatControls($('#fmtBox'), null, fmtPreview); fmtPreview();
   $('#cols').onchange = e => { st.columns = e.target.value; save(); };
   const learn = which => {
     $('#pedalTest').textContent = `Press the pedal for "${which}" now…`;
