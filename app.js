@@ -9,7 +9,7 @@ const DEFAULT_SETTINGS = {
   sort: 'title',
 };
 const S = { songs: [], sets: [], tags: [...DEFAULT_TAGS], settings: { ...DEFAULT_SETTINGS } };
-const ui = { search: '', tagFilter: null, showArchived: false };
+const ui = { search: '', tagFilter: null, showArchived: false, setSelect: null };
 
 /* ================= storage ================= */
 const DB = {
@@ -271,6 +271,7 @@ function route() {
   const [view, a, b] = h.split('/').map(decodeURIComponent);
   releaseWake();
   closeSheet();
+  if (view !== 'sets') ui.setSelect = null;
   ({ library: viewLibrary, sets: viewSets, set: () => viewSet(a), song: () => viewPerform({ songId: a }),
     play: () => viewPerform({ setId: a, index: +b || 0 }), edit: () => viewEdit(a), import: viewImport,
     settings: viewSettings }[view] || viewLibrary)();
@@ -550,25 +551,65 @@ document.addEventListener('keydown', e => {
 function viewSets() {
   const active = S.sets.filter(s => !s.archived).sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.created - a.created);
   const archived = S.sets.filter(s => s.archived).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const sel = ui.setSelect; // null, or a Set of chosen set ids while picking several
   const rows = list => '<div class="list">' + list.map(s => `<div class="item tap" data-id="${s.id}">
+      ${sel ? `<span class="check ${sel.has(s.id) ? 'on' : ''}">${sel.has(s.id) ? '✓' : ''}</span>` : ''}
       <div class="main"><div class="t">${esc(s.name)}</div><div class="s">${esc(s.date || '')} ${s.band ? `<span class="tag">${esc(s.band)}</span>` : ''} · ${s.songIds.length} songs</div></div>
-      <div class="muted">›</div></div>`).join('') + '</div>';
-  $('#app').innerHTML = shell('sets', 'Sets', `<button class="btn primary" id="newSet">+ New set</button>`,
-    `${active.length ? rows(active) : '<div class="empty">No active sets. Tap "+ New set" to build one.</div>'}
-     <h2><button class="btn" id="arch">${ui.showArchived ? 'Hide' : 'Show'} archived sets (${archived.length})</button></h2>
-     ${ui.showArchived ? (archived.length ? rows(archived) : '<div class="empty">No archived sets.</div>') : ''}`);
-  $('#newSet').onclick = () => {
-    const st = { id: uid(), name: 'New set', date: new Date().toISOString().slice(0, 10), band: '', songIds: [], archived: false, created: Date.now() };
-    S.sets.push(st); save(); go('/set/' + st.id);
-  };
+      ${sel ? '' : `<button class="btn small" data-toggle="${s.id}">${s.archived ? 'Unarchive' : 'Archive'}</button><div class="muted">›</div>`}</div>`).join('') + '</div>';
+  const pickedActive = sel ? active.filter(s => sel.has(s.id)).length : 0;
+  const pickedArchived = sel ? archived.filter(s => sel.has(s.id)).length : 0;
+  const actions = sel
+    ? `<button class="btn primary" id="selDone">Done</button>`
+    : `<button class="btn" id="selStart" ${S.sets.length ? '' : 'disabled'}>Select</button><button class="btn primary" id="newSet">+ New set</button>`;
+  const selBar = sel ? `<div class="card"><div class="row">
+      <span style="flex:1">${sel.size ? `${sel.size} selected` : 'Tap sets to select them.'}</span>
+      <button class="btn" id="selArch" ${pickedActive ? '' : 'disabled'}>Archive${pickedActive ? ' ' + pickedActive : ''}</button>
+      <button class="btn" id="selUnarch" ${pickedArchived ? '' : 'disabled'}>Unarchive${pickedArchived ? ' ' + pickedArchived : ''}</button></div></div>` : '';
+  const showArch = ui.showArchived;
+  $('#app').innerHTML = shell('sets', 'Sets', actions,
+    `${selBar}
+     ${sel && active.length ? `<h2 class="row"><span style="flex:1">Active sets</span><button class="btn small" id="allActive">Select all</button></h2>` : ''}
+     ${active.length ? rows(active) : '<div class="empty">No active sets. Tap "+ New set" to build one.</div>'}
+     <h2 class="row"><button class="btn" id="arch">${showArch ? 'Hide' : 'Show'} archived sets (${archived.length})</button>
+       ${sel && showArch && archived.length ? '<span style="flex:1"></span><button class="btn small" id="allArch">Select all</button>' : ''}</h2>
+     ${showArch ? (archived.length ? rows(archived) : '<div class="empty">No archived sets.</div>') : ''}`);
+  const setArchived = (ids, value) => { S.sets.forEach(s => { if (ids.has(s.id)) s.archived = value; }); save(); };
+  if (sel) {
+    $('#selDone').onclick = () => { ui.setSelect = null; viewSets(); };
+    const pickAll = list => { const all = list.every(s => sel.has(s.id)); list.forEach(s => (all ? sel.delete(s.id) : sel.add(s.id))); viewSets(); };
+    if ($('#allActive')) $('#allActive').onclick = () => pickAll(active);
+    if ($('#allArch')) $('#allArch').onclick = () => pickAll(archived);
+    $('#selArch').onclick = () => {
+      const ids = new Set(active.filter(s => sel.has(s.id)).map(s => s.id));
+      setArchived(ids, true); ui.setSelect = null; toast(`Archived ${ids.size} set${ids.size === 1 ? '' : 's'}`); viewSets();
+    };
+    $('#selUnarch').onclick = () => {
+      const ids = new Set(archived.filter(s => sel.has(s.id)).map(s => s.id));
+      setArchived(ids, false); ui.setSelect = null; toast(`Unarchived ${ids.size} set${ids.size === 1 ? '' : 's'}`); viewSets();
+    };
+  } else {
+    $('#newSet').onclick = () => {
+      const st = { id: uid(), name: 'New set', date: new Date().toISOString().slice(0, 10), band: '', songIds: [], archived: false, created: Date.now() };
+      S.sets.push(st); save(); go('/set/' + st.id);
+    };
+    $('#selStart').onclick = () => { ui.setSelect = new Set(); viewSets(); };
+  }
   $('#arch').onclick = () => { ui.showArchived = !ui.showArchived; viewSets(); };
-  $$('.item').forEach(r => (r.onclick = () => go('/set/' + r.dataset.id)));
+  $$('.item').forEach(r => (r.onclick = e => {
+    const id = r.dataset.id;
+    if (sel) { if (sel.has(id)) sel.delete(id); else sel.add(id); return viewSets(); }
+    if (e.target.closest('[data-toggle]')) {
+      const st = setById(id); st.archived = !st.archived; save();
+      toast(`${st.archived ? 'Archived' : 'Unarchived'} "${st.name}"`); return viewSets();
+    }
+    go('/set/' + id);
+  }));
 }
 function viewSet(id) {
   const st = setById(id); if (!st) return go('/sets');
   st.songIds = st.songIds.filter(x => songById(x));
   $('#app').innerHTML = shell('sets', st.archived ? 'Archived set' : 'Set',
-    `<button class="btn primary" id="play" ${st.songIds.length ? '' : 'disabled'}>▶ Play set</button>`,
+    `<button class="btn" id="archive">${st.archived ? 'Unarchive' : 'Archive'}</button><button class="btn primary" id="play" ${st.songIds.length ? '' : 'disabled'}>▶ Play set</button>`,
     `<div class="grid">
       <label class="field wide">Set name<input type="text" id="name" value="${esc(st.name)}"></label>
       <label class="field">Date<input type="date" id="date" value="${esc(st.date || '')}"></label>
@@ -577,8 +618,7 @@ function viewSet(id) {
     <h2 class="row"><span style="flex:1" id="cnt"></span><button class="btn" id="add">+ Add songs</button></h2>
     <div id="songs"></div>
     <h2>Set actions</h2>
-    <div class="row"><button class="btn" id="archive">${st.archived ? 'Unarchive' : 'Archive set'}</button>
-      <button class="btn" id="dup">Duplicate as new set</button><button class="btn" id="exp">Export set</button>
+    <div class="row"><button class="btn" id="dup">Duplicate as new set</button><button class="btn" id="exp">Export set</button>
       <button class="btn danger" id="del">Delete set</button></div>`);
   const drawSongs = () => {
     $('#songs').innerHTML = st.songIds.length ? '<div class="list">' + st.songIds.map((sid, i) => {
@@ -608,7 +648,7 @@ function viewSet(id) {
   $('#band').onchange = e => { st.band = e.target.value; save(); };
   $('#play').onclick = () => go(`/play/${st.id}/0`);
   $('#add').onclick = () => songPicker(st, drawSongs);
-  $('#archive').onclick = () => { st.archived = !st.archived; save(); toast(st.archived ? 'Set archived' : 'Set restored'); viewSet(id); };
+  $('#archive').onclick = () => { st.archived = !st.archived; save(); toast(st.archived ? 'Set archived' : 'Set unarchived'); viewSet(id); };
   $('#dup').onclick = () => {
     const copy = { ...st, id: uid(), name: st.name + ' (copy)', songIds: [...st.songIds], archived: false, created: Date.now(), date: new Date().toISOString().slice(0, 10) };
     S.sets.push(copy); save(); go('/set/' + copy.id);
