@@ -18,7 +18,10 @@ Note: songs saved in the home-screen app are separate from songs saved in a Safa
 so always use the home-screen icon. Use Settings > Download backup now and then.
 
 ## Chart format
-Chords go in brackets right before the syllable: `Amazing [G]grace how [C]sweet`.
+Edit song shows chords on their own line over the lyrics, like the chart. Type a chord on the line
+above, lined up over the syllable it goes with. Tap **Chords in lyrics** to see the same chart with
+chords in brackets inside the lyrics instead; ChartStand remembers the view you last used.
+Either way the song is saved the same, with chords in brackets right before the syllable: `Amazing [G]grace how [C]sweet`.
 Section names end with a colon: `Verse 1:`, `Chorus:`. ChordPro directives such as
 `{title: }`, `{key: }`, `{soc}`/`{eoc}` and `{c: comment}` also work.
 
