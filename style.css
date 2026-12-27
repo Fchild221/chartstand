@@ -42,6 +42,8 @@ input[type=text], input[type=search], input[type=number], input[type=date], sele
   background: var(--bg); border: 1px solid var(--line); border-radius: 9px; padding: 9px 11px; font-size: 16px; }
 input[type=search] { flex: 1; min-width: 180px; }
 textarea { width: 100%; min-height: 320px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 15px; line-height: 1.45; }
+/* Chords over lyrics in Edit song: no wrapping, so chords stay lined up over their syllables. */
+textarea.over { white-space: pre; overflow-wrap: normal; overflow-x: auto; }
 label.field, div.field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); font-weight: 600; }
 label.field input, label.field select { color: var(--text); font-weight: 400; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }

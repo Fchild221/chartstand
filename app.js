@@ -320,6 +320,59 @@ function renderChart(song, steps, opts = {}) {
   return html;
 }
 
+/* ================= chords over lyrics (Edit song) ================= */
+// Edit song can show chords on their own line over the lyrics, like the chart. Songs are still stored with
+// chords in brackets; these functions convert between the two. A line you didn't change converts back
+// exactly as it was, because inlineToOver remembers where each shown line came from.
+const isPlainLabel = t => { const m = /^\s*([^\[\]{}]{1,30}):\s*$/.exec(t); return !!(m && isSectionLabel(m[1])) || SECTION_RE.test(t); };
+const isSpecialLine = t => /^\s*[{#]/.test(t);
+// One bracketed line -> [chord line, lyric line], or [chord line] when it has no lyrics. null = show it as it is.
+function inlineLineToOver(line) {
+  if (!line.includes('[') || isSpecialLine(line)) return null;
+  const parts = line.split(/\[([^\]]*)\]/);
+  for (let n = 0; n < parts.length; n++) {
+    if (n % 2) { if (!/^\S+$/.test(parts[n]) || !isChordToken(parts[n])) return null; }
+    else if (/[\[\]]/.test(parts[n])) return null;
+  }
+  if (!parts.some((p, n) => n % 2 && CHORD_STRICT.test(normAcc(p)))) return null;
+  let lyric = parts[0], chords = '';
+  for (let n = 1; n < parts.length; n += 2) {
+    // Keep a space between chords: a chord wider than its syllable pushes the rest of the lyric along.
+    if (chords.length && lyric.length < chords.length + 1) lyric = lyric.padEnd(chords.length + 1);
+    chords = chords.padEnd(lyric.length) + parts[n];
+    lyric += parts[n + 1];
+  }
+  lyric = lyric.trimEnd();
+  if (!lyric.trim()) return [chords];
+  // A lyric that would be read back as chords, a label or a directive stays in brackets.
+  if (isChordLine(lyric) || isPlainLabel(lyric) || isSpecialLine(lyric)) return null;
+  return [chords, lyric];
+}
+function inlineToOver(body) {
+  const memo = new Map(), out = [];
+  const remember = (k, v) => { if (!memo.has(k)) memo.set(k, []); memo.get(k).push(v); };
+  for (const line of String(body || '').replace(/\r\n?/g, '\n').split('\n')) {
+    const o = inlineLineToOver(line);
+    if (o) { out.push(...o); remember(o.join('\n'), line); }
+    else { out.push(line); if (!line.includes('[') && isChordLine(line)) remember(line, line); }
+  }
+  return { text: out.join('\n'), memo };
+}
+function overToInline(text, memo) {
+  const lines = String(text).replace(/\r\n?/g, '\n').split('\n'), out = [], used = new Map();
+  const take = k => { const a = memo.get(k), n = used.get(k) || 0; used.set(k, n + 1); return a[Math.min(n, a.length - 1)]; };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i], next = lines[i + 1];
+    if (memo && next != null && memo.has(line + '\n' + next)) { out.push(take(line + '\n' + next)); i++; continue; }
+    if (memo && memo.has(line)) { out.push(take(line)); continue; }
+    if (line.includes('[') || !isChordLine(line)) { out.push(line); continue; }
+    if (next != null && next.trim() && !next.includes('[') && !isChordLine(next) && !isPlainLabel(next) && !isSpecialLine(next)) {
+      out.push(chordLineToInline(line, next)); i++;
+    } else out.push(chordLineToInline(line, null));
+  }
+  return out.join('\n');
+}
+
 /* ================= chart formatting ================= */
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const round2 = v => Math.round(v * 100) / 100;
@@ -526,8 +579,9 @@ function viewEdit(id) {
     <h2>Stars</h2><div id="starBox"></div>
     <h2>Band situations and tags</h2>${tagPicker(tags)}
     <h2>Chart</h2>
-    <p class="muted" style="margin-top:-4px">Put chords in brackets before the syllable: <code>Amazing [G]grace how [C]sweet</code>. Section names end with a colon, like <code>Chorus:</code>. Pasted chords-over-lyrics can be converted with the button below.</p>
-    <textarea id="body" spellcheck="false" autocapitalize="off" autocorrect="off">${esc(song.body)}</textarea>
+    <div class="row" style="margin-bottom:8px"><button class="btn small toggle" id="vOver">Chords over lyrics</button><button class="btn small toggle" id="vInline">Chords in lyrics</button></div>
+    <p class="muted" id="bodyHelp" style="margin-top:0"></p>
+    <textarea id="body" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
     <div class="row" style="margin-top:10px">
       <button class="btn" id="convert">Convert chords-over-lyrics</button>
       <button class="btn" id="preview">Preview</button>
@@ -537,7 +591,30 @@ function viewEdit(id) {
     <div id="pv"></div>`);
   bindTagPicker(tags);
   bindStarPicker($('#starBox'), stars);
-  const formKey = () => ({ key: $('#key').value.trim(), body: $('#body').value });
+  // The chart box shows chords over the lyrics (default) or in brackets inside them. The song is saved the same way either way.
+  let view = S.settings.editView === 'inline' ? 'inline' : 'over', memo = null;
+  const getBody = () => view === 'over' ? overToInline($('#body').value, memo) : $('#body').value;
+  const setBody = text => {
+    if (view === 'over') { const o = inlineToOver(text); memo = o.memo; $('#body').value = o.text; }
+    else { memo = null; $('#body').value = text; }
+  };
+  const drawView = () => {
+    $('#vOver').classList.toggle('on', view === 'over'); $('#vInline').classList.toggle('on', view === 'inline');
+    $('#body').classList.toggle('over', view === 'over');
+    $('#body').setAttribute('wrap', view === 'over' ? 'off' : 'soft');
+    $('#convert').hidden = view === 'over';
+    $('#bodyHelp').innerHTML = view === 'over'
+      ? 'Type chords on the line above the lyrics, lined up over the syllable they go with. Section names end with a colon, like <code>Chorus:</code>.'
+      : 'Put chords in brackets before the syllable: <code>Amazing [G]grace how [C]sweet</code>. Section names end with a colon, like <code>Chorus:</code>. Pasted chords-over-lyrics can be converted with the button below.';
+  };
+  const switchView = v => {
+    if (v === view) return;
+    const text = getBody(); view = v; setBody(text); drawView();
+    S.settings.editView = v; save();
+  };
+  $('#vOver').onclick = () => switchView('over'); $('#vInline').onclick = () => switchView('inline');
+  setBody(song.body || ''); drawView();
+  const formKey = () => ({ key: $('#key').value.trim(), body: getBody() });
   const drawKey = () => {
     const kl = displayKey(formKey(), steps);
     $('#keyLbl').textContent = (kl || (steps ? '' : 'Key')) + (steps ? ` (${steps > 0 ? '+' : ''}${steps})` : '');
@@ -550,7 +627,7 @@ function viewEdit(id) {
   $('#bake').onclick = () => {
     if (!steps) return;
     const k = formKey(), flats = flatsFor(k, steps);
-    $('#body').value = $('#body').value.replace(/\[([^\]]*)\]/g, (m, c) => '[' + transposeChord(c.trim(), steps, flats) + ']');
+    setBody(getBody().replace(/\[([^\]]*)\]/g, (m, c) => '[' + transposeChord(c.trim(), steps, flats) + ']'));
     if (k.key) $('#key').value = displayKey(k, steps);
     steps = 0; keyTouched = true; drawKey(); toast('Chords rewritten. Tap Save to keep them.');
   };
@@ -560,13 +637,13 @@ function viewEdit(id) {
     Object.assign(song, {
       title: $('#title').value.trim() || 'Untitled', artist: $('#artist').value.trim(), key: $('#key').value.trim(),
       capo: parseInt($('#capo').value) || 0, tempo: $('#tempo').value.trim(), tags: [...tags],
-      body: $('#body').value, notes: $('#notes').value, rating: stars.rating, starColor: stars.starColor, updated: Date.now(),
+      body: getBody(), notes: $('#notes').value, rating: stars.rating, starColor: stars.starColor, updated: Date.now(),
     });
     // Typing a new key relabels the chart, so an old transpose no longer fits (unless you also moved it here).
     song.transpose = keyEdited && !keyTouched ? 0 : steps;
   };
   $('#convert').onclick = () => { $('#body').value = convertChordsOverLyrics($('#body').value); toast('Converted'); };
-  $('#preview').onclick = () => { const tmp = { ...song, body: $('#body').value, key: $('#key').value.trim() }; $('#pv').innerHTML = `<div class="preview chart">${renderChart(tmp, steps)}</div>`; };
+  $('#preview').onclick = () => { const tmp = { ...song, body: getBody(), key: $('#key').value.trim() }; $('#pv').innerHTML = `<div class="preview chart">${renderChart(tmp, steps)}</div>`; };
   $('#cancel').onclick = () => history.back();
   $('#save').onclick = () => {
     collect();
@@ -1090,7 +1167,7 @@ function seedIfEmpty() {
   S.songs.push(newSong({ title: 'Welcome to ChartStand', artist: 'Sample song', key: 'G', tags: ['Solo'], body:
 `Verse 1:
 [G]This is a sample [C]chart, you can [G]delete it any [D]time
-[G]Chords go in [C]brackets, right be[D]fore the [G]line
+[G]In Edit song the [C]chords sit over the [D]words, like [G]here
 
 Chorus:
 [C]Change the key in [G]Edit song, it [D]stays where you [Em]put it
