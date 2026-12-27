@@ -682,7 +682,18 @@ document.addEventListener('visibilitychange', () => { if (perf && document.visib
 // The song flows to fill each column and page before going on to the next, so verses and choruses may split
 // across columns and pages. Single lines never split, and a section label stays with the line after it.
 const PAGE_GAP = 48;
-const countPages = el => Math.max(1, Math.round((el.scrollWidth + PAGE_GAP) / (el.clientWidth + PAGE_GAP)));
+// Pages are counted from where the song's last line ends up, and shown by sliding the columns sideways.
+// (Scrolling can't go past the last column, so with an odd number of columns the last page used to show
+// the column before it again.)
+function countPages(el) {
+  const items = el.querySelectorAll('.pagehead, .lab, .ln:not(.blank)');
+  let right = 0;
+  // The last line that shows (hidden labels and chord lines have no box).
+  for (let i = items.length - 1; i >= 0 && !right; i--) { const r = items[i].getBoundingClientRect(); if (r.width || r.height) right = r.right; }
+  if (!right) return 1;
+  const extent = right - el.getBoundingClientRect().left;
+  return Math.max(1, Math.ceil((extent + PAGE_GAP) / (el.clientWidth + PAGE_GAP) - 0.01));
+}
 const fitPages = countPages;
 function viewPerform({ songId, setId, index = 0 }) {
   let set = null, song;
@@ -741,7 +752,7 @@ function viewPerform({ songId, setId, index = 0 }) {
     void pages.offsetHeight;
     pages.style.columnCount = n;
     pages.style.columnWidth = 'auto';
-    pages.scrollLeft = 0;
+    pages.style.transform = '';
     perf.pages = fitPages(pages);
     if (perf.startAtEnd) perf.page = perf.pages - 1; // cleared once the last layout after drawing has run
     perf.page = Math.min(perf.page, perf.pages - 1);
@@ -752,7 +763,7 @@ function viewPerform({ songId, setId, index = 0 }) {
   perf.layout = settle;
   const showPage = () => {
     const pages = $('#pages');
-    pages.scrollLeft = perf.page * (pages.clientWidth + PAGE_GAP);
+    pages.style.transform = perf.page ? `translateX(${-perf.page * (pages.clientWidth + PAGE_GAP)}px)` : '';
     $('#pg').textContent = perf.pages > 1 ? `${perf.page + 1} / ${perf.pages}` : '1 / 1';
     $('#nextLbl').style.visibility = !nextSong || perf.page === perf.pages - 1 ? 'visible' : 'hidden';
   };

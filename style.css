@@ -100,7 +100,7 @@ html.hide-chorus .chart .lab.g-chorus, html.hide-bridge .chart .lab.g-bridge, ht
 .keybox { display: flex; align-items: center; gap: 4px; background: var(--bg); border-radius: 9px; padding: 2px; }
 .keybox b { min-width: 52px; text-align: center; color: var(--chord); }
 .stage { position: relative; flex: 1; overflow: hidden; padding: 14px 22px 0; }
-.pages { height: 100%; overflow: hidden; column-gap: 48px; column-fill: auto; } /* gap matches PAGE_GAP in app.js */
+.pages { height: 100%; overflow: visible; column-gap: 48px; column-fill: auto; } /* gap matches PAGE_GAP in app.js; .stage clips the other pages */
 .pagehead { margin-bottom: .6em; }
 .pagehead .ttl { font-size: calc(var(--font-size) * 1.15); font-weight: 750; }
 .pagehead .meta { color: var(--muted); font-size: 15px; }
