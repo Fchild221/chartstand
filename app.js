@@ -1,6 +1,8 @@
 /* ChartStand: song charts, sets and transposing for iPad. All data stays on the device (IndexedDB). */
 'use strict';
 
+// Shown at the bottom of Settings, so you can see which version the iPad is running. Keep in step with VERSION in sw.js.
+const APP_VERSION = 15;
 const DEFAULT_TAGS = ['Solo', 'Duo', 'Trio', 'BSR Band', 'FC&MSB'];
 const DEFAULT_SETTINGS = {
   theme: 'dark', fontSize: 22, columns: 'auto', showChords: true,
@@ -1121,7 +1123,8 @@ function viewSettings() {
       ${S.songs.length} songs, ${S.sets.length} sets.</p>
       <div class="row"><button class="btn primary" id="backup">Download backup</button>
       <label class="btn">Restore backup<input type="file" id="restore" accept=".json,application/json" hidden></label>
-      <button class="btn" id="exportAll">Export all as ChordPro</button></div></div>`);
+      <button class="btn" id="exportAll">Export all as ChordPro</button></div></div>
+    <p class="muted" style="text-align:center;margin-top:24px">ChartStand version ${APP_VERSION}</p>`);
   $('#theme').value = st.theme; $('#cols').value = st.columns;
   $('#theme').onchange = e => { st.theme = e.target.value; applyTheme(); save(); };
   const fmtPreview = () => { $('#fmtPreview').innerHTML = renderChart({ body: FORMAT_SAMPLE, key: 'G' }, 0); };
