@@ -735,20 +735,31 @@ function viewPerform({ songId, setId, index = 0 }) {
     pages.innerHTML = `<div class="pagehead"><div class="ttl">${esc(song.title)} ${starsHtml(song)}</div><div class="meta">${esc(meta)}</div></div>` +
       renderChart(song, steps) + (song.notes ? `<div class="ln cmt" style="margin-top:1em">${esc(song.notes)}</div>` : '');
     layout();
+    // Safari can still report the old column layout straight after the text size changes (A−, A+, Aa),
+    // so lay the pages out again once the new size has drawn, as turning the iPad does.
+    clearTimeout(perf.rt);
+    requestAnimationFrame(() => requestAnimationFrame(layout));
+    perf.rt = setTimeout(settle, 150);
   };
+  const me = perf;
   const layout = () => {
-    const pages = $('#pages'); if (!pages) return;
+    const pages = $('#pages'); if (!pages || perf !== me) return;
     const landscape = innerWidth > innerHeight;
     const n = st.columns === 'auto' ? (landscape && innerWidth >= 700 ? 2 : 1) : +st.columns;
+    // Drop the columns and set them again, so the browser builds them fresh for the current text size.
+    pages.style.columnCount = '';
+    void pages.offsetHeight;
     pages.style.columnCount = n;
     pages.style.columnWidth = 'auto';
     pages.scrollLeft = 0;
     perf.pages = fitPages(pages);
-    if (perf.startAtEnd) { perf.page = perf.pages - 1; perf.startAtEnd = false; }
+    if (perf.startAtEnd) perf.page = perf.pages - 1; // cleared once the last layout after drawing has run
     perf.page = Math.min(perf.page, perf.pages - 1);
     showPage();
   };
-  perf.layout = layout;
+  // The last layout after drawing (or after turning the iPad) also stops a song opened "from the end" jumping there again.
+  const settle = () => { layout(); if (perf === me) perf.startAtEnd = false; };
+  perf.layout = settle;
   const showPage = () => {
     const pages = $('#pages');
     pages.scrollLeft = perf.page * (pages.clientWidth + PAGE_GAP);
