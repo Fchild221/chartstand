@@ -17,7 +17,7 @@ const LABEL_COLORS = [['', 'Default'], ['#e5604f', 'Red'], ['#f08c2e', 'Orange']
   ['#3fb8af', 'Teal'], ['#4a90e2', 'Blue'], ['#9b6ce0', 'Purple'], ['#e05fa8', 'Pink'], ['#9a9a9a', 'Gray']];
 const labelPref = g => ({ show: true, color: '', ...((S.settings.labels || {})[g] || {}) });
 const S = { songs: [], sets: [], tags: [...DEFAULT_TAGS], settings: { ...DEFAULT_SETTINGS } };
-const ui = { search: '', tagFilter: null, starFilter: '', colorFilter: null, showArchived: false, setSelect: null };
+const ui = { search: '', tagFilter: null, starFilter: '', colorFilter: null, showArchived: false, setSelect: null, setEdit: null };
 
 /* ================= storage ================= */
 const DB = {
@@ -466,6 +466,7 @@ function route() {
   closeSheet();
   applyFormat();
   if (view !== 'sets') ui.setSelect = null;
+  if (view !== 'set' || a !== ui.setEdit) ui.setEdit = null; // a set always opens read-only
   ({ library: viewLibrary, sets: viewSets, set: () => viewSet(a), song: () => viewPerform({ songId: a }),
     play: () => viewPerform({ setId: a, index: +b || 0 }), edit: () => viewEdit(a), import: viewImport,
     settings: viewSettings }[view] || viewLibrary)();
@@ -768,14 +769,14 @@ function viewPerform({ songId, setId, index = 0 }) {
       <div class="list">
         <div class="item tap" id="mEdit"><div class="main"><div class="t">Edit song</div><div class="s">Change the key, chart and details</div></div></div>
         <div class="item tap" id="mReset"><div class="main"><div class="t">Reset text size</div></div></div>
-        <div class="item tap" id="mAdd"><div class="main"><div class="t">Add to a set…</div></div></div>
+        ${set ? '' : '<div class="item tap" id="mAdd"><div class="main"><div class="t">Add to a set…</div></div></div>'}
         <div class="item tap" id="mExport"><div class="main"><div class="t">Export as ChordPro (.cho)</div></div></div>
       </div></div>`, sh => {
     const stars = { rating: song.rating || 0, starColor: starColorOf(song) };
     bindStarPicker($('#mStars', sh), stars, () => { Object.assign(song, stars); save(); draw(); });
     $('#mEdit', sh).onclick = () => go('/edit/' + song.id);
     $('#mReset', sh).onclick = () => { song.fontSize = null; save(); closeSheet(); draw(); };
-    $('#mAdd', sh).onclick = () => addToSetSheet(song);
+    if ($('#mAdd', sh)) $('#mAdd', sh).onclick = () => addToSetSheet(song);
     $('#mExport', sh).onclick = () => download(safeName(song.title) + '.cho', toChordPro(song));
   });
   draw();
@@ -846,7 +847,7 @@ function viewSets() {
   } else {
     $('#newSet').onclick = () => {
       const st = { id: uid(), name: 'New set', date: new Date().toISOString().slice(0, 10), band: '', songIds: [], archived: false, created: Date.now() };
-      S.sets.push(st); save(); go('/set/' + st.id);
+      S.sets.push(st); save(); ui.setEdit = st.id; go('/set/' + st.id);
     };
     $('#selStart').onclick = () => { ui.setSelect = new Set(); viewSets(); };
   }
@@ -864,54 +865,65 @@ function viewSets() {
 function viewSet(id) {
   const st = setById(id); if (!st) return go('/sets');
   st.songIds = st.songIds.filter(x => songById(x));
-  $('#app').innerHTML = shell('sets', st.archived ? 'Archived set' : 'Set',
-    `<button class="btn" id="archive">${st.archived ? 'Unarchive' : 'Archive'}</button><button class="btn primary" id="play" ${st.songIds.length ? '' : 'disabled'}>▶ Play set</button>`,
-    `<div class="grid">
+  // A set is read-only unless Edit is on, so nothing can be reordered or removed by accident on stage.
+  const editing = ui.setEdit === st.id;
+  $('#app').innerHTML = shell('sets', editing ? 'Editing set' : st.archived ? 'Archived set' : 'Set',
+    editing
+      ? `<button class="btn" id="archive">${st.archived ? 'Unarchive' : 'Archive'}</button><button class="btn primary" id="done">Done</button>`
+      : `<button class="btn" id="edit">Edit</button><button class="btn primary" id="play" ${st.songIds.length ? '' : 'disabled'}>▶ Play set</button>`,
+    (editing ? `<div class="grid">
       <label class="field wide">Set name<input type="text" id="name" value="${esc(st.name)}"></label>
       <label class="field">Date<input type="date" id="date" value="${esc(st.date || '')}"></label>
       <label class="field">Band situation<select id="band"><option value="">(any)</option>${S.tags.map(t => `<option ${st.band === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
-    </div>
-    <h2 class="row"><span style="flex:1" id="cnt"></span><button class="btn" id="add">+ Add songs</button></h2>
+    </div>` : `<div class="setinfo"><div class="setname">${esc(st.name)}</div>${st.date || st.band ? `<div class="s">${esc(st.date || '')}${st.band ? (st.date ? ' · ' : '') + `<span class="tag">${esc(st.band)}</span>` : ''}</div>` : ''}</div>`) +
+    `<h2 class="row"><span style="flex:1" id="cnt"></span>${editing ? '<button class="btn" id="add">+ Add songs</button>' : ''}</h2>
     <div id="songs"></div>
     <h2>Set actions</h2>
     <div class="row"><button class="btn" id="dup">Duplicate as new set</button><button class="btn" id="exp">Export set</button>
-      <button class="btn danger" id="del">Delete set</button></div>`);
+      ${editing ? '<button class="btn danger" id="del">Delete set</button>' : ''}</div>
+    ${editing ? '' : '<p class="muted">Tap Edit to rename, add, remove or reorder songs.</p>'}`);
   const drawSongs = () => {
     $('#songs').innerHTML = st.songIds.length ? '<div class="list">' + st.songIds.map((sid, i) => {
       const s = songById(sid);
-      return `<div class="item" data-i="${i}"><span class="num">${i + 1}</span>
-        <div class="main tap" data-play="${i}"><div class="t">${esc(s.title)}</div><div class="s">${esc(s.artist || '')} ${tagBadges(s.tags)}</div></div>
+      return `<div class="item${editing ? '' : ' tap'}" data-i="${i}" ${editing ? '' : `data-play="${i}"`}><span class="num">${i + 1}</span>
+        <div class="main"><div class="t">${esc(s.title)}</div><div class="s">${esc(s.artist || '')} ${tagBadges(s.tags)}</div></div>
         ${starsHtml(s)}<div class="key">${esc(displayKey(s, s.transpose || 0))}</div>
-        <button class="btn icon small" data-up="${i}" ${i ? '' : 'disabled'}>▲</button>
+        ${editing ? `<button class="btn icon small" data-up="${i}" ${i ? '' : 'disabled'}>▲</button>
         <button class="btn icon small" data-down="${i}" ${i < st.songIds.length - 1 ? '' : 'disabled'}>▼</button>
-        <button class="btn icon small danger" data-rm="${i}">✕</button></div>`;
-    }).join('') + '</div>' : '<div class="empty">No songs yet. Tap "+ Add songs".</div>';
-    $('#play').disabled = !st.songIds.length;
+        <button class="btn icon small danger" data-rm="${i}">✕</button>` : '<div class="muted">›</div>'}</div>`;
+    }).join('') + '</div>' : `<div class="empty">${editing ? 'No songs yet. Tap "+ Add songs".' : 'No songs yet. Tap Edit to add some.'}</div>`;
+    if ($('#play')) $('#play').disabled = !st.songIds.length;
     $('#cnt').textContent = `${st.songIds.length} song${st.songIds.length === 1 ? '' : 's'}`;
   };
   drawSongs();
   $('#songs').onclick = e => {
     const t = e.target.closest('[data-up],[data-down],[data-rm],[data-play]'); if (!t) return;
-    const ids = st.songIds;
     if (t.dataset.play != null) return go(`/play/${st.id}/${t.dataset.play}`);
+    if (!editing) return;
+    const ids = st.songIds;
     if (t.dataset.up != null) { const i = +t.dataset.up; [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]]; }
     if (t.dataset.down != null) { const i = +t.dataset.down; [ids[i + 1], ids[i]] = [ids[i], ids[i + 1]]; }
     if (t.dataset.rm != null) ids.splice(+t.dataset.rm, 1);
     save(); drawSongs();
   };
-  $('#name').oninput = e => { st.name = e.target.value; save(); };
-  $('#date').onchange = e => { st.date = e.target.value; save(); };
-  $('#band').onchange = e => { st.band = e.target.value; save(); };
-  $('#play').onclick = () => go(`/play/${st.id}/0`);
-  $('#add').onclick = () => songPicker(st, drawSongs);
-  $('#archive').onclick = () => { st.archived = !st.archived; save(); toast(st.archived ? 'Set archived' : 'Set unarchived'); viewSet(id); };
   $('#dup').onclick = () => {
     const copy = { ...st, id: uid(), name: st.name + ' (copy)', songIds: [...st.songIds], archived: false, created: Date.now(), date: new Date().toISOString().slice(0, 10) };
-    S.sets.push(copy); save(); go('/set/' + copy.id);
+    S.sets.push(copy); save(); ui.setEdit = copy.id; go('/set/' + copy.id);
   };
   $('#exp').onclick = () => download(safeName(st.name) + '.txt',
     `${st.name}\n${st.date || ''}${st.band ? ' · ' + st.band : ''}\n\n` + st.songIds.map((sid, i) => { const s = songById(sid); return `${i + 1}. ${s.title}${s.key ? ' (' + displayKey(s, s.transpose || 0) + ')' : ''}`; }).join('\n'));
-  $('#del').onclick = () => { if (confirm(`Delete set "${st.name}"? Songs are kept.`)) { S.sets = S.sets.filter(x => x.id !== st.id); save(); go('/sets'); } };
+  if (!editing) {
+    $('#edit').onclick = () => { ui.setEdit = st.id; viewSet(id); };
+    $('#play').onclick = () => go(`/play/${st.id}/0`);
+    return;
+  }
+  $('#done').onclick = () => { if (!st.name.trim()) { st.name = 'Untitled set'; save(); } ui.setEdit = null; viewSet(id); };
+  $('#name').oninput = e => { st.name = e.target.value; save(); };
+  $('#date').onchange = e => { st.date = e.target.value; save(); };
+  $('#band').onchange = e => { st.band = e.target.value; save(); };
+  $('#add').onclick = () => songPicker(st, drawSongs);
+  $('#archive').onclick = () => { st.archived = !st.archived; save(); toast(st.archived ? 'Set archived' : 'Set unarchived'); viewSet(id); };
+  $('#del').onclick = () => { if (confirm(`Delete set "${st.name}"? Songs are kept.`)) { S.sets = S.sets.filter(x => x.id !== st.id); ui.setEdit = null; save(); go('/sets'); } };
 }
 function songPicker(st, done) {
   let q = '', tag = st.band || null;
