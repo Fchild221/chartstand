@@ -34,6 +34,13 @@ A song's key can only be changed in **Edit song** (open a song, tap ••• th
 chart's own key. Nothing changes until you tap Save. Song views, set pages and lists show the key
 but have no controls for it, so browsing can't change it by accident.
 
+## Sets
+A set opens read-only, so nothing in it can be moved or removed by accident on stage: tapping a
+song plays the set from there. Tap **Edit** on the set page to rename it, change its date or band,
+add songs, reorder them with ▲ ▼, remove them with ✕, archive it or delete it, then tap **Done**.
+New and duplicated sets open in Edit. While a set is playing, the song menu has no "Add to a set".
+Archiving from the Sets list (the row button and Select) works as before.
+
 ## Pedal
 Default keys: next = Right arrow, Down arrow, Page Down, Space; previous = Left arrow, Up arrow, Page Up.
 Use Settings > Learn pedal if yours sends something else.

@@ -1,5 +1,5 @@
 // Offline cache for ChartStand. Bump VERSION whenever app files change.
-const VERSION = 'chartstand-v8';
+const VERSION = 'chartstand-v9';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'onsong-import.js', 'lib/sql-wasm.js', 'lib/sql-wasm.wasm', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 

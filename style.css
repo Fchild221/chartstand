@@ -160,3 +160,6 @@ html.hide-chorus .chart .lab.g-chorus, html.hide-bridge .chart .lab.g-bridge, ht
 .field .hint { font-weight: 400; font-size: 12px; }
 .keybox.ro { padding: 4px 10px; }
 .keybox.ro b { min-width: 0; }
+.setinfo { margin: 4px 0 0; }
+.setinfo .setname { font-size: 24px; font-weight: 700; }
+.setinfo .s { font-size: 14px; color: var(--muted); margin-top: 4px; }
