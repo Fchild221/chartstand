@@ -506,6 +506,8 @@ function viewEdit(id) {
   if (!song) return go('/library');
   const tags = [...song.tags];
   const stars = { rating: song.rating || 0, starColor: starColorOf(song) };
+  const startKey = song.key;
+  let steps = song.transpose || 0, keyTouched = false; // the key you play in, kept only when you tap Save
   $('#app').innerHTML = shell('library', isNew ? 'New song' : 'Edit song',
     `<button class="btn" id="cancel">Cancel</button><button class="btn primary" id="save">Save</button>`,
     `<div class="grid">
@@ -514,6 +516,11 @@ function viewEdit(id) {
       <label class="field">Key<input type="text" id="key" value="${esc(song.key)}" placeholder="e.g. G or Em"></label>
       <label class="field">Capo<input type="number" id="capo" min="0" max="11" value="${song.capo || 0}"></label>
       <label class="field">Tempo<input type="text" id="tempo" value="${esc(song.tempo)}" placeholder="BPM"></label>
+      <div class="field wide">Play in key
+        <div class="row keyrow"><div class="keybox"><button class="btn icon small" id="tDown" title="Transpose down">−</button><b id="keyLbl"></b><button class="btn icon small" id="tUp" title="Transpose up">+</button></div>
+        <button class="btn small" id="bake">Rewrite chords in this key</button></div>
+        <span class="hint" id="keyHint"></span>
+      </div>
     </div>
     <h2>Stars</h2><div id="starBox"></div>
     <h2>Band situations and tags</h2>${tagPicker(tags)}
@@ -529,17 +536,36 @@ function viewEdit(id) {
     <div id="pv"></div>`);
   bindTagPicker(tags);
   bindStarPicker($('#starBox'), stars);
+  const formKey = () => ({ key: $('#key').value.trim(), body: $('#body').value });
+  const drawKey = () => {
+    const kl = displayKey(formKey(), steps);
+    $('#keyLbl').textContent = (kl || (steps ? '' : 'Key')) + (steps ? ` (${steps > 0 ? '+' : ''}${steps})` : '');
+    $('#bake').disabled = !steps;
+    $('#keyHint').textContent = steps ? 'The chart shows chords moved to this key. Rewrite makes it the chart\'s own key.' : 'The chart plays in its own key.';
+  };
+  const tr = d => { steps = (((steps + d + 18) % 12) - 6); keyTouched = true; drawKey(); };
+  $('#tDown').onclick = () => tr(-1); $('#tUp').onclick = () => tr(1);
+  $('#key').addEventListener('input', drawKey);
+  $('#bake').onclick = () => {
+    if (!steps) return;
+    const k = formKey(), flats = flatsFor(k, steps);
+    $('#body').value = $('#body').value.replace(/\[([^\]]*)\]/g, (m, c) => '[' + transposeChord(c.trim(), steps, flats) + ']');
+    if (k.key) $('#key').value = displayKey(k, steps);
+    steps = 0; keyTouched = true; drawKey(); toast('Chords rewritten. Tap Save to keep them.');
+  };
+  drawKey();
   const collect = () => {
-    const oldKey = song.key;
+    const keyEdited = $('#key').value.trim() !== startKey;
     Object.assign(song, {
       title: $('#title').value.trim() || 'Untitled', artist: $('#artist').value.trim(), key: $('#key').value.trim(),
       capo: parseInt($('#capo').value) || 0, tempo: $('#tempo').value.trim(), tags: [...tags],
       body: $('#body').value, notes: $('#notes').value, rating: stars.rating, starColor: stars.starColor, updated: Date.now(),
     });
-    if (oldKey !== song.key) song.transpose = 0;
+    // Typing a new key relabels the chart, so an old transpose no longer fits (unless you also moved it here).
+    song.transpose = keyEdited && !keyTouched ? 0 : steps;
   };
   $('#convert').onclick = () => { $('#body').value = convertChordsOverLyrics($('#body').value); toast('Converted'); };
-  $('#preview').onclick = () => { const tmp = { ...song, body: $('#body').value, key: $('#key').value }; $('#pv').innerHTML = `<div class="preview chart">${renderChart(tmp, 0)}</div>`; };
+  $('#preview').onclick = () => { const tmp = { ...song, body: $('#body').value, key: $('#key').value.trim() }; $('#pv').innerHTML = `<div class="preview chart">${renderChart(tmp, steps)}</div>`; };
   $('#cancel').onclick = () => history.back();
   $('#save').onclick = () => {
     collect();
@@ -591,7 +617,7 @@ function viewPerform({ songId, setId, index = 0 }) {
       <button class="btn icon" id="back" title="Back">‹</button>
       <h1>${set ? `<span class="muted">${index + 1}/${set.songIds.length}</span> ` : ''}${esc(song.title)}</h1>
       <span class="spacer"></span>
-      <div class="keybox"><button class="btn icon small" id="tDown" title="Transpose down">−</button><b id="keyLbl"></b><button class="btn icon small" id="tUp" title="Transpose up">+</button></div>
+      <div class="keybox ro" title="Change the key in Edit song"><b id="keyLbl"></b></div>
       <button class="btn icon small" id="fDown" title="Smaller text">A−</button><button class="btn icon small" id="fUp" title="Larger text">A+</button>
       <button class="btn small" id="cols"></button>
       <button class="btn small" id="chordsBtn"></button>
@@ -606,7 +632,7 @@ function viewPerform({ songId, setId, index = 0 }) {
     const steps = song.transpose || 0;
     applyFormat(song.fontSize || st.fontSize);
     const kl = displayKey(song, steps);
-    $('#keyLbl').textContent = (kl || (steps ? '' : 'Key')) + (steps ? ` (${steps > 0 ? '+' : ''}${steps})` : '');
+    $('#keyLbl').textContent = kl ? 'Key ' + kl : (steps ? `${steps > 0 ? '+' : ''}${steps}` : 'No key');
     $('#cols').textContent = { auto: 'Cols: Auto', 1: '1 Col', 2: '2 Cols' }[st.columns];
     $('#chordsBtn').textContent = st.showChords ? 'Chords: On' : 'Chords: Off';
     const meta = [song.artist, song.key && 'Key ' + kl, song.capo && 'Capo ' + song.capo, song.tempo && song.tempo + ' BPM'].filter(Boolean).join(' · ');
@@ -645,9 +671,7 @@ function viewPerform({ songId, setId, index = 0 }) {
     if (perf.page > 0) { perf.page--; showPage(); }
     else if (set && index > 0) { perf.startAtEnd = true; location.replace(`#/play/${set.id}/${index - 1}`); }
   };
-  const tr = d => { song.transpose = (((song.transpose || 0) + d + 18) % 12) - 6; save(); draw(); };
   const fsz = d => { song.fontSize = Math.max(12, Math.min(60, (song.fontSize || st.fontSize) + d)); save(); draw(); };
-  $('#tDown').onclick = () => tr(-1); $('#tUp').onclick = () => tr(1);
   $('#fDown').onclick = () => fsz(-2); $('#fUp').onclick = () => fsz(2);
   $('#cols').onclick = () => { st.columns = { auto: '1', 1: '2', 2: 'auto' }[st.columns]; save(); draw(); };
   $('#chordsBtn').onclick = () => { st.showChords = !st.showChords; save(); draw(); };
@@ -665,23 +689,15 @@ function viewPerform({ songId, setId, index = 0 }) {
   $('#more').onclick = () => openSheet(`<header><h3>${esc(song.title)}</h3><button class="btn" data-close>Done</button></header><div class="body">
       <div id="mStars" class="card"></div>
       <div class="list">
-        <div class="item tap" id="mEdit"><div class="main"><div class="t">Edit song</div></div></div>
-        <div class="item tap" id="mBake"><div class="main"><div class="t">Save current key as the song's key</div><div class="s">Rewrites the chart's chords in ${esc(displayKey(song, song.transpose || 0) || 'the new key')} and resets transpose.</div></div></div>
-        <div class="item tap" id="mReset"><div class="main"><div class="t">Reset transpose and text size</div></div></div>
+        <div class="item tap" id="mEdit"><div class="main"><div class="t">Edit song</div><div class="s">Change the key, chart and details</div></div></div>
+        <div class="item tap" id="mReset"><div class="main"><div class="t">Reset text size</div></div></div>
         <div class="item tap" id="mAdd"><div class="main"><div class="t">Add to a set…</div></div></div>
         <div class="item tap" id="mExport"><div class="main"><div class="t">Export as ChordPro (.cho)</div></div></div>
       </div></div>`, sh => {
     const stars = { rating: song.rating || 0, starColor: starColorOf(song) };
     bindStarPicker($('#mStars', sh), stars, () => { Object.assign(song, stars); save(); draw(); });
     $('#mEdit', sh).onclick = () => go('/edit/' + song.id);
-    $('#mBake', sh).onclick = () => {
-      const steps = song.transpose || 0; if (!steps) return toast('Already in the original key');
-      const flats = flatsFor(song, steps);
-      song.body = song.body.replace(/\[([^\]]*)\]/g, (m, c) => '[' + transposeChord(c.trim(), steps, flats) + ']');
-      song.key = displayKey(song, steps); song.transpose = 0; song.updated = Date.now();
-      save(); closeSheet(); draw(); toast('Key saved');
-    };
-    $('#mReset', sh).onclick = () => { song.transpose = 0; song.fontSize = null; save(); closeSheet(); draw(); };
+    $('#mReset', sh).onclick = () => { song.fontSize = null; save(); closeSheet(); draw(); };
     $('#mAdd', sh).onclick = () => addToSetSheet(song);
     $('#mExport', sh).onclick = () => download(safeName(song.title) + '.cho', toChordPro(song));
   });
@@ -1065,7 +1081,7 @@ function seedIfEmpty() {
 [G]Chords go in [C]brackets, right be[D]fore the [G]line
 
 Chorus:
-[C]Tap the plus and [G]minus to [D]change the [Em]key
+[C]Change the key in [G]Edit song, it [D]stays where you [Em]put it
 [C]Step on your pedal to [D]turn the page for [G]me
 
 Bridge:

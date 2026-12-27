@@ -28,6 +28,12 @@ Tap **Aa** on an open song, or go to Settings > Chart formatting, to set lyric s
 show or hide them all, set their size, and show, hide or color Verse, Pre-chorus, Chorus,
 Bridge and Other labels separately. A− and A+ on a song still make just that song bigger or smaller.
 
+## Key
+A song's key can only be changed in **Edit song** (open a song, tap ••• then Edit song). Under
+"Play in key", − and + move the chords up or down, and "Rewrite chords in this key" makes that the
+chart's own key. Nothing changes until you tap Save. Song views, set pages and lists show the key
+but have no controls for it, so browsing can't change it by accident.
+
 ## Pedal
 Default keys: next = Right arrow, Down arrow, Page Down, Space; previous = Left arrow, Up arrow, Page Up.
 Use Settings > Learn pedal if yours sends something else.
