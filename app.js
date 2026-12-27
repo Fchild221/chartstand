@@ -679,21 +679,11 @@ function releaseWake() { try { wakeLock && wakeLock.release(); } catch (e) {} wa
 document.addEventListener('visibilitychange', () => { if (perf && document.visibilityState === 'visible') requestWake(); });
 
 // Pages of an open song: each page is one screen of columns (1 in portrait, 2 in landscape by default).
-// Verses and choruses stay whole in one column when that costs no extra page; when keeping them whole
-// would need another page, they may split across columns so the song fits on as few pages as it can at
-// the chosen text size. Single lines never split, and a section label stays with the line after it.
+// The song flows to fill each column and page before going on to the next, so verses and choruses may split
+// across columns and pages. Single lines never split, and a section label stays with the line after it.
 const PAGE_GAP = 48;
 const countPages = el => Math.max(1, Math.round((el.scrollWidth + PAGE_GAP) / (el.clientWidth + PAGE_GAP)));
-function fitPages(el) {
-  el.classList.remove('split');
-  const whole = countPages(el);
-  if (whole === 1) return 1;
-  el.classList.add('split');
-  const split = countPages(el);
-  if (split < whole) return split;
-  el.classList.remove('split');
-  return whole;
-}
+const fitPages = countPages;
 function viewPerform({ songId, setId, index = 0 }) {
   let set = null, song;
   if (setId) {
