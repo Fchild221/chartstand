@@ -678,6 +678,22 @@ async function requestWake() { try { if ('wakeLock' in navigator) wakeLock = awa
 function releaseWake() { try { wakeLock && wakeLock.release(); } catch (e) {} wakeLock = null; perf = null; }
 document.addEventListener('visibilitychange', () => { if (perf && document.visibilityState === 'visible') requestWake(); });
 
+// Pages of an open song: each page is one screen of columns (1 in portrait, 2 in landscape by default).
+// Verses and choruses stay whole in one column when that costs no extra page; when keeping them whole
+// would need another page, they may split across columns so the song fits on as few pages as it can at
+// the chosen text size. Single lines never split, and a section label stays with the line after it.
+const PAGE_GAP = 48;
+const countPages = el => Math.max(1, Math.round((el.scrollWidth + PAGE_GAP) / (el.clientWidth + PAGE_GAP)));
+function fitPages(el) {
+  el.classList.remove('split');
+  const whole = countPages(el);
+  if (whole === 1) return 1;
+  el.classList.add('split');
+  const split = countPages(el);
+  if (split < whole) return split;
+  el.classList.remove('split');
+  return whole;
+}
 function viewPerform({ songId, setId, index = 0 }) {
   let set = null, song;
   if (setId) {
@@ -727,9 +743,7 @@ function viewPerform({ songId, setId, index = 0 }) {
     pages.style.columnCount = n;
     pages.style.columnWidth = 'auto';
     pages.scrollLeft = 0;
-    const gap = 48, w = pages.clientWidth;
-    // Each "page" is one screen width (all of its columns).
-    perf.pages = Math.max(1, Math.round((pages.scrollWidth + gap) / (w + gap)));
+    perf.pages = fitPages(pages);
     if (perf.startAtEnd) { perf.page = perf.pages - 1; perf.startAtEnd = false; }
     perf.page = Math.min(perf.page, perf.pages - 1);
     showPage();
@@ -737,7 +751,7 @@ function viewPerform({ songId, setId, index = 0 }) {
   perf.layout = layout;
   const showPage = () => {
     const pages = $('#pages');
-    pages.scrollLeft = perf.page * (pages.clientWidth + 48);
+    pages.scrollLeft = perf.page * (pages.clientWidth + PAGE_GAP);
     $('#pg').textContent = perf.pages > 1 ? `${perf.page + 1} / ${perf.pages}` : '1 / 1';
     $('#nextLbl').style.visibility = !nextSong || perf.page === perf.pages - 1 ? 'visible' : 'hidden';
   };
@@ -759,7 +773,8 @@ function viewPerform({ songId, setId, index = 0 }) {
   $('#back').onclick = () => go(set ? '/set/' + set.id : '/library');
   $('#pgPrev').onclick = () => perf.prev(); $('#pgNext').onclick = () => perf.next();
   $('#tzL').onclick = () => perf.prev(); $('#tzR').onclick = () => perf.next();
-  $('#tzC').onclick = () => $('.perf').classList.toggle('bare');
+  // Hiding the top bar gives the chart more room, so lay it out again.
+  $('#tzC').onclick = () => { $('.perf').classList.toggle('bare'); layout(); };
   if (set) {
     $('#prevSong').onclick = () => location.replace(`#/play/${set.id}/${index - 1}`);
     $('#nextSong').onclick = () => location.replace(`#/play/${set.id}/${index + 1}`);
