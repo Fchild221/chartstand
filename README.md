@@ -33,9 +33,8 @@ Bridge and Other labels separately. A− and A+ on a song still make just that s
 
 ## Pages
 An open song shows one column in portrait and two in landscape (Settings > Columns). Each page is one
-screen. A song uses as few pages as it can at your text size: a verse or chorus stays whole in one
-column unless that would need another page, and then it may continue in the next column. Make the
-text smaller and a short song fits on one page. Tapping the middle of the chart hides the top bar,
+screen. A song fills each column and page before going on to the next, so a verse or chorus may
+carry on into the next column or page. Make the text smaller and a short song fits on one page. Tapping the middle of the chart hides the top bar,
 which gives the song more room.
 
 ## Key
