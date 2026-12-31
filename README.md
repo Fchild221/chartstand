@@ -25,6 +25,12 @@ Either way the song is saved the same, with chords in brackets right before the 
 Section names end with a colon: `Verse 1:`, `Chorus:`. ChordPro directives such as
 `{title: }`, `{key: }`, `{soc}`/`{eoc}` and `{c: comment}` also work.
 
+## Moving the cursor in Edit song
+While you type in the chart or Notes box in Edit song, a bar of buttons sits just above the keyboard:
+◀ and ▶ move the cursor one letter or space, ▲ and ▼ move it one line up or down (keeping its column),
+and ⌫ Delete removes the letter before the cursor. Hold a button to keep going. The bar goes away when
+you tap outside the box.
+
 ## Formatting
 Tap **Aa** on an open song, or go to Settings > Chart formatting, to set lyric size, chord size
 (as a share of the lyric size), line spacing, space between sections, and section labels:

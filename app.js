@@ -2,7 +2,7 @@
 'use strict';
 
 // Shown at the bottom of Settings, so you can see which version the iPad is running. Keep in step with VERSION in sw.js.
-const APP_VERSION = 15;
+const APP_VERSION = 16;
 const DEFAULT_TAGS = ['Solo', 'Duo', 'Trio', 'BSR Band', 'FC&MSB'];
 const DEFAULT_SETTINGS = {
   theme: 'dark', fontSize: 22, columns: 'auto', showChords: true,
@@ -322,6 +322,133 @@ function renderChart(song, steps, opts = {}) {
   return html;
 }
 
+/* ================= cursor buttons (Edit song) ================= */
+// Tapping the exact spot in a text box is hard on the iPad, so while you type in Edit song's chart or Notes box
+// a bar of buttons sits just above the keyboard: move the cursor one letter left or right, one line up or down,
+// or delete the letter before it. Hold a button to keep going.
+const lineStart = (v, p) => p <= 0 ? 0 : v.lastIndexOf('\n', p - 1) + 1;
+const lineEnd = (v, p) => { const i = v.indexOf('\n', p); return i < 0 ? v.length : i; };
+// Where the cursor goes for each button. Up and down keep the column you started from, so moving through a short
+// line doesn't pull the cursor to the left. goal = { col, pos } from the last up/down, used only if the cursor is still there.
+function caretMove(v, s, e, k, goal) {
+  if (k === 'left') return { pos: s !== e ? s : Math.max(0, s - 1) };
+  if (k === 'right') return { pos: s !== e ? e : Math.min(v.length, e + 1) };
+  const pos = k === 'up' ? s : e, ls = lineStart(v, pos);
+  const col = goal && goal.pos === pos ? goal.col : pos - ls;
+  if (k === 'up') {
+    if (ls === 0) return { pos: 0, col };
+    const ps = lineStart(v, ls - 1);
+    return { pos: Math.min(ps + col, ls - 1), col };
+  }
+  const le = lineEnd(v, pos);
+  if (le >= v.length) return { pos: v.length, col };
+  return { pos: Math.min(le + 1 + col, lineEnd(v, le + 1)), col };
+}
+let navTa = null, navGoal = null, navHold = 0, navRepeat = 0;
+function navBar() {
+  let bar = $('#navbar');
+  if (bar) return bar;
+  bar = document.createElement('div');
+  bar.id = 'navbar'; bar.hidden = true;
+  bar.innerHTML = `<button data-k="left" aria-label="Left one letter">◀</button><button data-k="up" aria-label="Up one line">▲</button>
+    <button data-k="down" aria-label="Down one line">▼</button><button data-k="right" aria-label="Right one letter">▶</button>
+    <button data-k="del" class="del" aria-label="Delete the letter before the cursor">⌫ Delete</button>`;
+  document.body.appendChild(bar);
+  const stop = () => { clearTimeout(navHold); clearInterval(navRepeat); navHold = navRepeat = 0; };
+  // Keep the text box focused (and the keyboard up) when a button is pressed.
+  bar.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
+  bar.addEventListener('mousedown', e => e.preventDefault());
+  bar.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    const b = e.target.closest('button');
+    if (!b || !navTa) return;
+    stop();
+    const k = b.dataset.k;
+    navDo(k);
+    navHold = setTimeout(() => { navRepeat = setInterval(() => navDo(k), 70); }, 400);
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => bar.addEventListener(t, stop));
+  bar.stop = stop;
+  const vv = window.visualViewport;
+  if (vv) { vv.addEventListener('resize', placeNav); vv.addEventListener('scroll', placeNav); }
+  addEventListener('resize', placeNav);
+  return bar;
+}
+// Put the bar at the bottom of what you can see, which is just above the on-screen keyboard when it's up.
+function placeNav() {
+  const bar = $('#navbar');
+  if (!bar || bar.hidden) return;
+  const vv = window.visualViewport;
+  const top = vv ? vv.offsetTop + vv.height : innerHeight;
+  bar.style.left = (vv ? vv.offsetLeft : 0) + 'px';
+  bar.style.width = (vv ? vv.width : innerWidth) + 'px';
+  bar.style.top = (top - bar.offsetHeight) + 'px';
+}
+function hideNav() {
+  const bar = $('#navbar');
+  if (bar) { bar.stop(); bar.hidden = true; }
+  document.body.classList.remove('navon');
+  navTa = null;
+}
+function attachNav(ta) {
+  ta.addEventListener('focus', () => {
+    navTa = ta; navGoal = null;
+    navBar().hidden = false; document.body.classList.add('navon'); placeNav();
+  });
+  ta.addEventListener('blur', () => setTimeout(() => { if (navTa === ta && document.activeElement !== ta) hideNav(); }, 150));
+}
+function navDo(k) {
+  const ta = navTa;
+  if (!ta || document.activeElement !== ta) return;
+  const v = ta.value, s = ta.selectionStart, e = ta.selectionEnd;
+  if (k === 'del') {
+    if (s === e && s === 0) return;
+    ta.setSelectionRange(s === e ? s - 1 : s, e);
+    let ok = false;
+    try { ok = document.execCommand('delete'); } catch (err) {}
+    if (!ok) { ta.setRangeText('', ta.selectionStart, ta.selectionEnd, 'end'); ta.dispatchEvent(new Event('input', { bubbles: true })); }
+    navGoal = null;
+  } else {
+    const m = caretMove(v, s, e, k, navGoal);
+    ta.setSelectionRange(m.pos, m.pos);
+    navGoal = m.col != null ? { col: m.col, pos: m.pos } : null;
+  }
+  revealCaret(ta);
+}
+// Where the cursor sits inside the text box, in pixels from its top-left corner (a hidden copy of the box measures it).
+function caretXY(ta) {
+  const cs = getComputedStyle(ta), m = document.createElement('div');
+  ['boxSizing', 'width', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth',
+    'borderBottomWidth', 'borderLeftWidth', 'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing',
+    'tabSize', 'whiteSpace', 'wordBreak', 'overflowWrap'].forEach(p => { m.style[p] = cs[p]; });
+  if (ta.getAttribute('wrap') === 'off' || cs.whiteSpace === 'pre') m.style.whiteSpace = 'pre';
+  else { m.style.whiteSpace = 'pre-wrap'; m.style.overflowWrap = 'break-word'; m.style.width = ta.clientWidth + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth) + 'px'; }
+  Object.assign(m.style, { position: 'absolute', visibility: 'hidden', top: '0', left: '-9999px', height: 'auto', overflow: 'hidden' });
+  m.textContent = ta.value.slice(0, ta.selectionStart);
+  const sp = document.createElement('span'); sp.textContent = ta.value.slice(ta.selectionStart, ta.selectionStart + 1) || '.';
+  m.appendChild(sp); document.body.appendChild(m);
+  const r = { x: sp.offsetLeft - parseFloat(cs.borderLeftWidth), y: sp.offsetTop - parseFloat(cs.borderTopWidth),
+    lh: parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.45 };
+  m.remove();
+  return r;
+}
+// After a move, scroll so the cursor is in view: inside the text box, and on the page above the button bar.
+function revealCaret(ta) {
+  const c = caretXY(ta), cs = getComputedStyle(ta);
+  const pt = parseFloat(cs.paddingTop), pb = parseFloat(cs.paddingBottom), pl = parseFloat(cs.paddingLeft);
+  if (c.y - pt < ta.scrollTop) ta.scrollTop = c.y - pt;
+  else if (c.y + c.lh + pb > ta.scrollTop + ta.clientHeight) ta.scrollTop = c.y + c.lh + pb - ta.clientHeight;
+  if (c.x - pl < ta.scrollLeft) ta.scrollLeft = Math.max(0, c.x - pl - 40);
+  else if (c.x + 40 > ta.scrollLeft + ta.clientWidth) ta.scrollLeft = c.x + 40 - ta.clientWidth;
+  const box = ta.closest('.content'), bar = $('#navbar');
+  if (!box || !bar || bar.hidden) return;
+  const tr = ta.getBoundingClientRect(), vv = window.visualViewport;
+  const y = tr.top + ta.clientTop + c.y - ta.scrollTop;
+  const bottom = bar.getBoundingClientRect().top - 8, top = Math.max(box.getBoundingClientRect().top, vv ? vv.offsetTop : 0) + 8;
+  if (y + c.lh > bottom) box.scrollTop += y + c.lh - bottom;
+  else if (y < top) box.scrollTop -= top - y;
+}
+
 /* ================= chords over lyrics (Edit song) ================= */
 // Edit song can show chords on their own line over the lyrics, like the chart. Songs are still stored with
 // chords in brackets; these functions convert between the two. A line you didn't change converts back
@@ -466,6 +593,7 @@ function route() {
   const [view, a, b] = h.split('/').map(decodeURIComponent);
   releaseWake();
   closeSheet();
+  hideNav();
   applyFormat();
   if (view !== 'sets') ui.setSelect = null;
   if (view !== 'set' || a !== ui.setEdit) ui.setEdit = null; // a set always opens read-only
@@ -616,6 +744,7 @@ function viewEdit(id) {
   };
   $('#vOver').onclick = () => switchView('over'); $('#vInline').onclick = () => switchView('inline');
   setBody(song.body || ''); drawView();
+  attachNav($('#body')); attachNav($('#notes'));
   const formKey = () => ({ key: $('#key').value.trim(), body: getBody() });
   const drawKey = () => {
     const kl = displayKey(formKey(), steps);
